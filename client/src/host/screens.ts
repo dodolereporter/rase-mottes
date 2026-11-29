@@ -127,7 +127,7 @@ export function menuHtml(g: Game): string {
         ${board(g.menuMode === 'daily' ? `Défi du jour · ${parisDateString()}` : 'Meilleurs pilotes · solo', g.leaderboard)}
         <div class="keys"><kbd>ZQSD</kbd> ou flèches pour piloter · <kbd>Espace</kbd> boost · <kbd>Maj</kbd> aérofrein · <kbd>P</kbd> pause · <kbd>M</kbd> muet</div>
       </div>
-      ${g.audio.started ? '' : '<div class="sound">Clique ou appuie sur une touche pour activer le son</div>'}
+      ${g.audio.started ? '' : '<div class="sound">Clique, touche l’écran ou appuie sur une touche pour activer le son</div>'}
     </div>`;
 }
 

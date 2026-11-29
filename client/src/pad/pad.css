@@ -1,13 +1,14 @@
 :root {
-  --bg: #f4efe8;
-  --fg: #12151d;
-  --dim: #6c707b;
-  --line: rgba(18, 21, 29, 0.12);
+  --bg: #0b0d14;
+  --fg: #f6f3ee;
+  --dim: #a9aebc;
+  --line: rgba(255, 255, 255, 0.14);
   --accent: #ff5a36;
-  --warn: #c97a00;
-  --bad: #d93a24;
-  --panel: rgba(250, 247, 243, 0.97);
-  color-scheme: light;
+  --warn: #ffc83a;
+  --bad: #ff9a80;
+  --panel: rgba(11, 13, 20, 0.97);
+  --card: rgba(255, 255, 255, 0.07);
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -38,27 +39,27 @@ button {
   font-weight: 600;
   color: var(--fg);
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--card);
   border-radius: 14px;
   padding: 10px 14px;
   touch-action: manipulation;
-  box-shadow: 0 2px 8px rgba(30, 24, 16, 0.06);
 }
 button:active {
   transform: scale(0.97);
 }
 button.primary {
-  background: var(--fg);
+  background: var(--player, var(--accent));
   color: #fff;
   border: none;
   font-weight: 800;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 input,
 select {
   font: inherit;
   font-size: 18px;
   color: var(--fg);
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 12px;
@@ -147,7 +148,7 @@ select {
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  background: #fff;
+  background: #11141d;
   border-bottom: 1px solid var(--line);
   font-size: 14px;
   z-index: 3;
@@ -200,8 +201,7 @@ select {
   font-size: 24px;
   letter-spacing: 0.14em;
   border: 1px solid var(--line);
-  background: #fff;
-  box-shadow: 0 4px 18px rgba(30, 24, 16, 0.06);
+  background: var(--card);
   transition: background 0.06s, color 0.06s;
   position: relative;
   overflow: hidden;
@@ -221,7 +221,10 @@ select {
 }
 .zone.brake.on {
   background: var(--fg);
-  color: #fff;
+  color: #0b0d14;
+}
+.zone.brake.on small {
+  color: #50556a;
 }
 .gauge {
   position: absolute;
@@ -230,7 +233,7 @@ select {
   bottom: 14px;
   height: 8px;
   border-radius: 6px;
-  background: rgba(18, 21, 29, 0.08);
+  background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
 }
 .gauge > div {
@@ -248,7 +251,7 @@ select {
   margin: -35px 0 0 -35px;
   border-radius: 50%;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(11, 13, 20, 0.8);
   pointer-events: none;
 }
 .tilt > div {
@@ -272,7 +275,7 @@ select {
 .stick {
   border-radius: 22px;
   border: 1px dashed var(--line);
-  background: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.03);
   position: relative;
 }
 .stick .knob {
@@ -389,7 +392,7 @@ select {
   transform: translateX(-50%);
   z-index: 6;
   background: var(--fg);
-  color: #fff;
+  color: #0b0d14;
   padding: 6px 14px;
   border-radius: 999px;
   font-weight: 700;

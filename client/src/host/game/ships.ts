@@ -361,6 +361,16 @@ function buildFrelon(g: Group, m: Mats, color: string) {
   engine(g, m, color, 0.82, 0, 1.72, 0.2);
 }
 
+/** Libère la mémoire vidéo d'un objet retiré de la scène (les fusées sont recréées à chaque manche). */
+export function disposeObject(root: { traverse: (cb: (o: unknown) => void) => void }) {
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+    for (const m of mats) if (m !== outlineMat) m.dispose();
+  });
+}
+
 const BUILDERS: Record<ShipId, (g: Group, m: Mats, color: string) => void> = {
   fusee: buildFusee,
   dard: buildDard,
@@ -390,7 +400,7 @@ export function createShip(id: ShipId, color: string, ghost = false): Group {
     g.traverse((o) => ((o as Mesh).castShadow = false));
   } else {
     const shield = new Mesh(
-      new SphereGeometry(1.7, 28, 18),
+      new SphereGeometry(1.5, 28, 18),
       new ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -416,9 +426,9 @@ export function createShip(id: ShipId, color: string, ghost = false): Group {
           varying vec3 vV;
           varying vec3 vP;
           void main() {
-            float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.2);
+            float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 4.0);
             float wave = 0.75 + 0.25 * sin(vP.y * 7.0 + uTime * 4.0);
-            gl_FragColor = vec4(uColor * (f * 1.0 + 0.01) * wave, 1.0);
+            gl_FragColor = vec4(uColor * (f * 0.85 + 0.004) * wave, 1.0);
           }
         `,
       }),

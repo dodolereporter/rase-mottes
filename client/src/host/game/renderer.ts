@@ -39,7 +39,7 @@ import { CityRenderer } from './city';
 import { PATH_SAMPLES, PATH_STEP_SHADER, ambient, createCeilingMaterial, createGroundMaterial, createSkyMaterial } from './materials';
 import { Particles } from './particles';
 import { PostFX, View } from './post';
-import { createShip } from './ships';
+import { createShip, disposeObject } from './ships';
 import { Trail } from './trail';
 
 export interface ShipSpec {
@@ -334,8 +334,9 @@ export class GameRenderer {
 
   setPilots(list: ShipSpec[], ghost = false) {
     for (const v of this.views) {
-      this.scene.remove(v.ship, v.shadowShip, v.blob, v.reticle, ...v.trails.map((t) => t.mesh));
-      if (v.ghost) this.scene.remove(v.ghost);
+      const gone = [v.ship, v.shadowShip, v.blob, v.reticle, ...v.trails.map((t) => t.mesh), ...(v.ghost ? [v.ghost] : [])];
+      this.scene.remove(...gone);
+      gone.forEach(disposeObject);
     }
     const multi = list.length > 1;
     const scale = multi ? 1.5 : 1.3;
@@ -398,7 +399,10 @@ export class GameRenderer {
 
   /** Autres joueurs en ligne (silhouettes). L'application met à jour x, y, z et visible. */
   setRemotes(list: { id: number; color: string; ship: ShipId }[]): RemoteShip[] {
-    for (const r of this.remotes) this.scene.remove(r.group);
+    for (const r of this.remotes) {
+      this.scene.remove(r.group);
+      disposeObject(r.group);
+    }
     this.remotes = list.map(({ id, color, ship }) => {
       const group = createShip(ship, color, true);
       group.scale.setScalar(1.3);

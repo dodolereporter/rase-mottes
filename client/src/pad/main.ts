@@ -409,7 +409,7 @@ function renderPad() {
         <div class="status" id="status"></div>
         <div class="ping" id="ping">-- ms</div>
         <button id="recenter">⊕ Recentrer</button>
-        <button id="pause">⏸</button>
+        <button id="pause" aria-label="Pause">II</button>
         <button id="gear">⚙</button>
       </div>
       <div class="zones ${SIM ? 'sim' : ''}">

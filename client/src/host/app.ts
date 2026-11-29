@@ -1600,6 +1600,7 @@ export class Game {
             .join('');
         }
         if (h.track) h.track.innerHTML = race ? this.trackHtml(st, finishZ) : '';
+        h.track?.classList.toggle('hidden', !race);
         if (h.wait && this.onlineDeadline) h.wait.textContent = `Fin de la manche dans ${Math.max(0, Math.ceil((this.onlineDeadline - this.online.serverNow()) / 1000))} s`;
       }
       // étiquettes des autres joueurs
@@ -1632,6 +1633,7 @@ export class Game {
       if (order && h.track) {
         const left = race && this.deadline >= 0 ? ` <span class="left">${Math.max(0, Math.ceil(this.deadline - this.simTime))} s</span>` : '';
         h.track.innerHTML = race ? this.trackHtml(order, finishZ) + left : '';
+        h.track.classList.toggle('hidden', !race);
       }
     }
     if (h.debug) {
