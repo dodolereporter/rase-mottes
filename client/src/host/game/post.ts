@@ -15,6 +15,7 @@ export interface View {
   aberration: number; // 0..1 : aberration chromatique (boost)
   flash: number; // 0..1 : flash (crash / frôlement)
   flashColor?: [number, number, number];
+  blur?: number; // 0..1 : flou radial (vitesse, boost)
 }
 
 /** Rend la scène dans plusieurs vues (écran partagé) dans une seule cible, avant le post-traitement. */
@@ -67,7 +68,7 @@ const FinalShader = {
     uTime: { value: 0 },
     uCount: { value: 1 },
     uRects: { value: [new Vector4(0, 0, 1, 1), new Vector4(), new Vector4(), new Vector4()] },
-    uFx: { value: [new Vector4(), new Vector4(), new Vector4(), new Vector4()] }, // speed, aberration, flash, -
+    uFx: { value: [new Vector4(), new Vector4(), new Vector4(), new Vector4()] }, // speed, aberration, flash, blur
     uFlashCol: { value: [new Vector4(1, 1, 1, 0), new Vector4(1, 1, 1, 0), new Vector4(1, 1, 1, 0), new Vector4(1, 1, 1, 0)] },
     uAspect: { value: 1 },
     uGrade: { value: new Color(1, 1, 1) },
@@ -108,20 +109,32 @@ const FinalShader = {
       col.r = texture2D(tDiffuse, vUv + off).r;
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv - off).b;
+      // flou radial sur les bords : la vitesse se lit sans brouiller le centre
+      float blur = fx.w * smoothstep(0.42, 1.1, rad);
+      if (blur > 0.004) {
+        vec2 centerUv = rect.xy + rect.zw * vec2(0.5, 0.55);
+        vec2 toC = (centerUv - vUv) * blur * 0.11;
+        vec3 acc = col;
+        for (int k = 1; k <= 5; k++) {
+          vec2 uvk = clamp(vUv + toC * float(k), rect.xy + 0.001, rect.xy + rect.zw - 0.001);
+          acc += texture2D(tDiffuse, uvk).rgb;
+        }
+        col = acc / 6.0;
+      }
       // lignes de vitesse
       float ang = atan(dir.y, dir.x);
       float id = floor(ang * 64.0);
       float h = hash(id);
       float streak = step(0.72, h) * smoothstep(0.32, 0.95, rad);
       float moving = step(0.55, fract(rad * 2.2 - uTime * (2.5 + h * 3.0) * (0.6 + fx.x)));
-      col += vec3(1.0) * streak * moving * fx.x * 0.08 * (1.0 - abs(fract(ang * 64.0) - 0.5) * 2.0);
+      col += vec3(1.0) * streak * moving * fx.x * 0.11 * (1.0 - abs(fract(ang * 64.0) - 0.5) * 2.0);
       // flash
       col = mix(col, fc.rgb * 2.0, fx.z * 0.5);
       // étalonnage léger + grain
       col *= uGrade;
       col *= 1.0 + (hash(dot(vUv, vec2(12.9898, 78.233)) + uTime) - 0.5) * 0.03;
       // vignette
-      col *= 1.0 - smoothstep(0.7, 1.4, rad) * (0.22 + fx.x * 0.12);
+      col *= 1.0 - smoothstep(0.62, 1.4, rad) * (0.34 + fx.x * 0.14);
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -142,7 +155,7 @@ export class PostFX {
     this.multi = new MultiViewPass(scene);
     this.composer.addPass(this.multi);
     const size = renderer.getSize(new Vector2());
-    this.bloom = new UnrealBloomPass(new Vector2(size.x / 2, size.y / 2), 0.28, 0.5, 1.1);
+    this.bloom = new UnrealBloomPass(new Vector2(size.x / 2, size.y / 2), 0.35, 0.55, 1.0);
     this.composer.addPass(this.bloom);
     this.final = new ShaderPass(FinalShader);
     this.composer.addPass(this.final);
@@ -151,8 +164,9 @@ export class PostFX {
     this.composer.addPass(this.fxaa);
   }
 
-  setGrade(c: Color) {
+  setGrade(c: Color, bloom: number) {
     (this.final.material as ShaderMaterial).uniforms.uGrade.value.copy(c);
+    this.bloom.strength = bloom;
   }
 
   setSize(w: number, h: number, pixelRatio: number) {
@@ -170,7 +184,7 @@ export class PostFX {
     u.uCount.value = views.length;
     views.forEach((v, i) => {
       u.uRects.value[i].set(v.rect.x, v.rect.y, v.rect.w, v.rect.h);
-      u.uFx.value[i].set(v.speed, v.aberration, v.flash, 0);
+      u.uFx.value[i].set(v.speed, v.aberration, v.flash, v.blur ?? 0);
       const fc = v.flashColor ?? [1, 1, 1];
       u.uFlashCol.value[i].set(fc[0], fc[1], fc[2], 1);
     });

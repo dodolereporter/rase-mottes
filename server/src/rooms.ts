@@ -27,7 +27,6 @@ interface PadSlot {
   ws: WebSocket | null;
   token: string;
   leftAt: number; // 0 si connectée
-  hello: unknown; // dernier message "hello" pour le rejouer à une reconnexion d'hôte (non utilisé)
 }
 
 interface Room {
@@ -176,7 +175,7 @@ export class RoomManager {
         ws.close(4003, 'room full');
         return;
       }
-      room.pads[slot] = { ws, token: randomBytes(12).toString('base64url'), leftAt: 0, hello: null };
+      room.pads[slot] = { ws, token: randomBytes(12).toString('base64url'), leftAt: 0 };
       resumed = false;
     }
     meta.room = room;

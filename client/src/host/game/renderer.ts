@@ -1,14 +1,12 @@
 // Moteur de rendu : scène, lumière, ombres, reflets, vues (1 à 4), caméras, effets, qualité adaptative.
 
 import {
-  NeutralToneMapping,
+  ACESFilmicToneMapping,
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
   CircleGeometry,
   Color,
-  MeshBasicMaterial,
-  RingGeometry,
   DirectionalLight,
   FogExp2,
   Group,
@@ -16,12 +14,14 @@ import {
   LineBasicMaterial,
   LineSegments,
   Mesh,
+  MeshBasicMaterial,
   PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
   Points,
   PointsMaterial,
+  RingGeometry,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -31,27 +31,30 @@ import {
   WebGLRenderer,
 } from 'three';
 import { Box } from '../../../../shared/collision';
+import type { ShipId } from '../../../../shared/protocol';
 import { Pilot } from '../../../../shared/sim';
 import { CHUNK_LEN, DISTRICT_COUNT, DISTRICT_LEN, World, clamp } from '../../../../shared/world';
 import { ATMOS, Atmosphere, cloneAtmos, mixAtmos } from './atmosphere';
 import { CityRenderer } from './city';
-import {
-  PATH_SAMPLES,
-  PATH_STEP_SHADER,
-  ambient,
-  createCeilingMaterial,
-  createGroundMaterial,
-  createSkyMaterial,
-} from './materials';
-import { createMissile } from './missile';
+import { PATH_SAMPLES, PATH_STEP_SHADER, ambient, createCeilingMaterial, createGroundMaterial, createSkyMaterial } from './materials';
 import { Particles } from './particles';
-import { Trail } from './trail';
 import { PostFX, View } from './post';
+import { createShip } from './ships';
+import { Trail } from './trail';
+
+export interface ShipSpec {
+  pilot: Pilot;
+  color: string;
+  ship: ShipId;
+}
 
 export interface PilotView {
   pilot: Pilot;
   color: string;
-  missile: Group;
+  ship: Group;
+  /** silhouette montrée dans les vues des autres joueurs (écran partagé) */
+  shadowShip: Group;
+  shipShown: boolean;
   camera: PerspectiveCamera;
   camX: number;
   camY: number;
@@ -64,15 +67,29 @@ export interface PilotView {
   flashColor: [number, number, number];
   fov: number;
   atmos: Atmosphere;
-  label?: string;
   crashT: number;
-  lastTail: Vector3 | null;
-  trail: Trail;
+  trails: Trail[];
   blob: Mesh;
   reticle: Mesh;
   ghost?: Group;
   ghostPos?: { x: number; y: number; z: number } | null;
+  wasAlive: boolean;
 }
+
+/** Autre joueur en ligne : silhouette pilotée par les positions reçues du réseau. */
+export interface RemoteShip {
+  id: number;
+  group: Group;
+  color: string;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  speed: number;
+  visible: boolean;
+}
+
+export type QualityPref = 'auto' | 'high' | 'medium' | 'low';
 
 const QUALITY_LEVELS = [
   { pr: 2, bloom: true, shadows: 2048 },
@@ -84,11 +101,12 @@ const QUALITY_LEVELS = [
   { pr: 0.75, bloom: false, shadows: 0 },
   { pr: 0.6, bloom: false, shadows: 0 },
 ];
+const FIXED_QUALITY: Record<Exclude<QualityPref, 'auto'>, number> = { high: 0, medium: 3, low: 6 };
 
-/** Caméra posée sur le décor : elle suit l'axe de la rue, le missile se déplace dans l'écran. */
-const CAM_BACK = 13;
-const CAM_UP = 3.6;
-const CAM_FOLLOW_X = 0.62; // part du déplacement latéral du missile suivie par la caméra
+/** Caméra posée sur le décor : elle suit l'axe de la rue, la fusée se déplace dans l'écran. */
+const CAM_BACK = 14;
+const CAM_UP = 4.0;
+const CAM_FOLLOW_X = 0.62; // part du déplacement latéral de la fusée suivie par la caméra
 const CAM_FOLLOW_Y = 0.55;
 
 /** Circulation aérienne lointaine : files de feux entre les tours (décor). */
@@ -134,12 +152,14 @@ class Traffic {
 }
 
 const tmpV = new Vector3();
+const tmpV2 = new Vector3();
 const blobMat = new ShaderMaterial({
   transparent: true,
   depthWrite: false,
   uniforms: { uOpacity: { value: 0.5 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform float uOpacity; varying vec2 vUv; void main(){ float d = length(vUv - 0.5) * 2.0; gl_FragColor = vec4(0.05, 0.06, 0.1, uOpacity * (1.0 - smoothstep(0.2, 1.0, d))); }',
+  fragmentShader:
+    'uniform float uOpacity; varying vec2 vUv; void main(){ float d = length(vUv - 0.5) * 2.0; gl_FragColor = vec4(0.02, 0.02, 0.05, uOpacity * (1.0 - smoothstep(0.2, 1.0, d))); }',
 });
 const tmpC = new Color();
 const WHITE = new Color('#ffffff');
@@ -151,6 +171,11 @@ export class GameRenderer {
   post: PostFX;
   particles = new Particles();
   views: PilotView[] = [];
+  remotes: RemoteShip[] = [];
+  /** Caméra de présentation (hangar) : tourne autour de la fusée. */
+  showcase = false;
+  /** Atténue les secousses et les flashs (réglage d'accessibilité). */
+  calm = false;
   private sky: Mesh;
   private skyMat = createSkyMaterial();
   private ground: Mesh;
@@ -166,8 +191,10 @@ export class GameRenderer {
   private width = 1;
   private height = 1;
   quality = 0;
+  private qualityPref: QualityPref = 'auto';
   private frameTimes: number[] = [];
   private lastQualityChange = 0;
+  private orbit = 0;
   fps = 60;
 
   constructor(
@@ -177,7 +204,7 @@ export class GameRenderer {
   ) {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = NeutralToneMapping;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
@@ -189,10 +216,10 @@ export class GameRenderer {
 
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
-    sc.left = -90;
-    sc.right = 90;
-    sc.top = 90;
-    sc.bottom = -90;
+    sc.left = -95;
+    sc.right = 95;
+    sc.top = 95;
+    sc.bottom = -95;
     sc.near = 1;
     sc.far = 700;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -253,22 +280,30 @@ export class GameRenderer {
   private applySky(mat: ShaderMaterial, a: Atmosphere) {
     const u = mat.uniforms;
     u.uTop.value.copy(a.skyTop);
+    u.uMid.value.copy(a.skyMid);
     u.uHorizon.value.copy(a.skyHorizon);
     u.uHaze.value.copy(a.haze);
     u.uSunDir.value.copy(a.sunDir);
     u.uSunColor.value.copy(a.sunColor).multiplyScalar(a.sunIntensity > 0 ? 1 : 0);
     u.uClouds.value = a.clouds;
-    u.uNightSky.value = a.night > 0.9 ? 1 : 0;
+    u.uStars.value = a.stars;
+  }
+
+  setQuality(pref: QualityPref) {
+    this.qualityPref = pref;
+    if (pref !== 'auto') {
+      const maxPr = Math.min(window.devicePixelRatio || 1, 2);
+      const floor = Math.max(0, QUALITY_LEVELS.findIndex((q) => q.pr <= maxPr + 0.01));
+      this.quality = Math.max(floor, FIXED_QUALITY[pref]);
+      this.resize();
+    }
   }
 
   setWorld(world: World) {
     this.world = world;
     this.city.setWorld(world);
     this.particles.clear();
-    for (const v of this.views) {
-      v.lastTail = null;
-      v.trail.reset();
-    }
+    for (const v of this.views) for (const t of v.trails) t.reset();
   }
 
   resize() {
@@ -297,30 +332,40 @@ export class GameRenderer {
     }
   }
 
-  setPilots(list: { pilot: Pilot; color: string; label?: string }[], ghost = false) {
+  setPilots(list: ShipSpec[], ghost = false) {
     for (const v of this.views) {
-      this.scene.remove(v.missile, v.trail.mesh, v.blob, v.reticle);
+      this.scene.remove(v.ship, v.shadowShip, v.blob, v.reticle, ...v.trails.map((t) => t.mesh));
       if (v.ghost) this.scene.remove(v.ghost);
     }
-    this.views = list.map(({ pilot, color, label }) => {
-      const missile = createMissile(color);
-      const trail = new Trail(new Color(color).lerp(new Color('#ffffff'), 0.55));
+    const multi = list.length > 1;
+    const scale = multi ? 1.5 : 1.3;
+    this.views = list.map(({ pilot, color, ship: shipId }) => {
+      const ship = createShip(shipId, color);
+      ship.scale.setScalar(scale);
+      const shadowShip = createShip(shipId, color, true);
+      shadowShip.scale.setScalar(scale);
+      shadowShip.visible = false;
+      const engines = (ship.userData.engines as [number, number, number][]).slice(0, 2);
+      const trailColor = new Color(color).lerp(WHITE, 0.25).multiplyScalar(1.7);
+      const trails = engines.map(() => new Trail(trailColor));
       // ombre portée douce au sol (lecture de la hauteur) et réticule de visée
-      const blob = new Mesh(new CircleGeometry(1.6, 24), blobMat.clone());
+      const blob = new Mesh(new CircleGeometry(1.9, 24), blobMat.clone());
       blob.rotation.x = -Math.PI / 2;
       blob.renderOrder = 2;
       const reticle = new Mesh(
-        new RingGeometry(0.9, 1.15, 32),
-        new MeshBasicMaterial({ color: new Color(color), transparent: true, opacity: 0.85, depthWrite: false, fog: false }),
+        new RingGeometry(0.95, 1.18, 40),
+        new MeshBasicMaterial({ color: new Color(color).lerp(WHITE, 0.35), transparent: true, opacity: 0.8, depthWrite: false, depthTest: false, fog: false }),
       );
       reticle.renderOrder = 6;
-      this.scene.add(missile, trail.mesh, blob, reticle);
+      this.scene.add(ship, shadowShip, blob, reticle, ...trails.map((t) => t.mesh));
       const camera = new PerspectiveCamera(62, 1, 0.3, 3000);
       const pp = this.world.pathAt(Math.max(0, pilot.z - CAM_BACK));
       const v: PilotView = {
         pilot,
         color,
-        missile,
+        ship,
+        shadowShip,
+        shipShown: true,
         camera,
         camX: pp.x,
         camY: pp.y + CAM_UP,
@@ -333,15 +378,15 @@ export class GameRenderer {
         flashColor: [1, 1, 1],
         fov: 62,
         atmos: cloneAtmos(ATMOS[0]),
-        label,
         crashT: 0,
-        lastTail: null,
-        trail,
+        trails,
         blob,
         reticle,
+        wasAlive: true,
       };
       if (ghost) {
-        v.ghost = createMissile('#ffffff', true);
+        v.ghost = createShip(shipId, '#ffffff', true);
+        v.ghost.scale.setScalar(scale);
         v.ghost.visible = false;
         this.scene.add(v.ghost);
       }
@@ -349,6 +394,27 @@ export class GameRenderer {
     });
     this.applyShadowQuality();
     this.layoutViews();
+  }
+
+  /** Autres joueurs en ligne (silhouettes). L'application met à jour x, y, z et visible. */
+  setRemotes(list: { id: number; color: string; ship: ShipId }[]): RemoteShip[] {
+    for (const r of this.remotes) this.scene.remove(r.group);
+    this.remotes = list.map(({ id, color, ship }) => {
+      const group = createShip(ship, color, true);
+      group.scale.setScalar(1.3);
+      group.visible = false;
+      this.scene.add(group);
+      return { id, group, color, x: 0, y: 16, z: 0, vx: 0, speed: 60, visible: false };
+    });
+    return this.remotes;
+  }
+
+  /** Position à l'écran (pixels CSS) d'un point du monde, pour les étiquettes de nom. */
+  project(x: number, y: number, z: number): { x: number; y: number; behind: boolean } | null {
+    const v = this.views[0];
+    if (!v) return null;
+    tmpV.set(x, y, -z).project(v.camera);
+    return { x: (tmpV.x * 0.5 + 0.5) * this.width, y: (-tmpV.y * 0.5 + 0.5) * this.height, behind: tmpV.z > 1 };
   }
 
   private rects: View['rect'][] = [];
@@ -394,6 +460,10 @@ export class GameRenderer {
   kick(i: number, shake: number, flash = 0, color: [number, number, number] = [1, 1, 1]) {
     const v = this.views[i];
     if (!v) return;
+    if (this.calm) {
+      shake *= 0.3;
+      flash *= 0.3;
+    }
     v.shake = Math.max(v.shake, shake);
     if (flash > v.flash) {
       v.flash = flash;
@@ -409,7 +479,6 @@ export class GameRenderer {
     this.particles.burst(p.x, p.y, -p.z, 260, 45, new Color('#ffb347').multiplyScalar(4), 1.8, 1.2);
     this.particles.burst(p.x, p.y, -p.z, 160, 70, c.clone().multiplyScalar(4), 1.0, 0.9);
     this.particles.burst(p.x, p.y, -p.z, 80, 20, new Color('#ffffff').multiplyScalar(3), 2.6, 0.5);
-    v.missile.visible = false;
     v.crashT = 0.001;
     this.kick(i, 1.4, 0.8, [1, 0.6, 0.35]);
   }
@@ -423,6 +492,24 @@ export class GameRenderer {
       this.particles.emit(p.x + side * 0.8, p.y, -p.z, side * (8 + Math.random() * 15), (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 10, c, 0.35, 0.3, 2);
   }
 
+  /** Gerbe de particules devant la fusée (anneau, éclat, bonus, réapparition...). */
+  puff(i: number, color: string, n: number, speed: number, size = 0.5) {
+    const v = this.views[i];
+    if (!v) return;
+    const p = v.pilot;
+    this.particles.burst(p.x, p.y, -(p.z + 2), n, speed, tmpC.set(color).multiplyScalar(3.5).clone(), size, 0.5);
+  }
+
+  /** Confettis de l'arrivée. */
+  confetti(i: number) {
+    const v = this.views[i];
+    if (!v) return;
+    const p = v.pilot;
+    for (const col of ['#ffd23c', '#ff5a36', '#2f8bff', '#35d07f', '#ffffff'])
+      this.particles.burst(p.x, p.y + 2, -(p.z + 12), 70, 38, new Color(col).multiplyScalar(3), 0.9, 1.6);
+    this.kick(i, 0.3, 0.35, [1, 0.95, 0.7]);
+  }
+
   render(alpha: number, realDt: number, t: number, ghostFrame?: (i: number) => { x: number; y: number; z: number } | null) {
     // qualité adaptative
     this.frameTimes.push(realDt);
@@ -430,7 +517,7 @@ export class GameRenderer {
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.fps = 1 / Math.max(avg, 1e-3);
     const now = performance.now();
-    if (this.frameTimes.length >= 90 && now - this.lastQualityChange > 2500 && document.visibilityState === 'visible') {
+    if (this.qualityPref === 'auto' && this.frameTimes.length >= 90 && now - this.lastQualityChange > 2500 && document.visibilityState === 'visible') {
       if (this.fps < 55 && this.quality < QUALITY_LEVELS.length - 1) {
         this.quality++;
         this.lastQualityChange = now;
@@ -450,6 +537,8 @@ export class GameRenderer {
       return [c - 1, c + 5];
     });
     this.city.update(ranges, t);
+    this.orbit += realDt;
+    const multi = this.views.length > 1;
 
     const views: View[] = [];
     this.views.forEach((v, i) => {
@@ -461,78 +550,104 @@ export class GameRenderer {
       const fwd = Math.max(p.speed, 1);
       const smooth = (rate: number) => 1 - Math.exp(-realDt * rate);
 
-      // ---- missile : cap et assiette = direction de vol, roulis dans les virages
+      // ---- fusée : cap et assiette = direction de vol, roulis dans les virages
       const headYaw = Math.atan2(p.vx, fwd);
       const headPitch = Math.atan2(p.vy, fwd);
-      v.bank += (-clamp(p.vx / lm, -1, 1) * 0.9 - v.bank) * smooth(10);
-      v.missile.position.set(x, y, -z);
-      v.missile.rotation.set(headPitch * 1.5, -headYaw * 1.5, v.bank, 'YXZ');
-      v.missile.updateMatrixWorld();
-      const flame = v.missile.getObjectByName('flame');
-      if (flame) flame.scale.set(1, (p.boosting ? 2.0 : 1) * (0.9 + Math.sin(t * 90) * 0.1), 1);
-      const sh = v.missile.getObjectByName('shield');
+      v.bank += (-clamp(p.vx / lm, -1, 1) * 0.95 - v.bank) * smooth(10);
+      v.ship.position.set(x, y, -z);
+      v.ship.rotation.set(headPitch * 1.5, -headYaw * 1.5, v.bank, 'YXZ');
+      v.ship.updateMatrixWorld();
+      v.shadowShip.position.copy(v.ship.position);
+      v.shadowShip.quaternion.copy(v.ship.quaternion);
+      // clignote pendant l'invulnérabilité d'une réapparition
+      const blink = p.invulnT > 0 && p.invulnT < 5 && Math.sin(t * 34) < -0.2;
+      v.shipShown = p.alive && !blink;
+      const power = p.boosting ? 1 : 0;
+      for (const f of v.ship.userData.flames as Mesh[]) {
+        f.scale.z = (p.boosting ? 4.2 : 2.3) * (0.9 + Math.sin(t * 90) * 0.1);
+        (f.material as ShaderMaterial).uniforms.uPower.value = power * 1.5;
+      }
+      const sh = v.ship.userData.shield as Mesh | undefined;
       if (sh) sh.visible = p.shield;
+      if (p.alive && !v.wasAlive) {
+        for (const tr of v.trails) tr.reset();
+        v.crashT = 0;
+      }
+      v.wasAlive = p.alive;
 
       // ---- ombre au sol + réticule (où la fusée sera dans ~0,45 s)
       v.blob.visible = p.alive;
-      v.blob.position.set(x, 0.04, -z);
+      v.blob.position.set(x, 0.05, -z);
       const hgt = Math.max(0, y);
       v.blob.scale.setScalar(0.7 + hgt * 0.03);
-      (v.blob.material as ShaderMaterial).uniforms.uOpacity.value = clamp(0.55 - hgt * 0.012, 0.12, 0.55);
-      v.reticle.visible = p.alive;
+      (v.blob.material as ShaderMaterial).uniforms.uOpacity.value = clamp(0.6 - hgt * 0.012, 0.14, 0.6);
+      v.reticle.visible = p.alive && !p.finished && !this.showcase;
       const la = 0.45;
       v.reticle.position.set(x + p.vx * la, y + p.vy * la, -(z + p.speed * la));
       v.reticle.scale.setScalar(1 + p.speed * la * 0.012);
 
-      // ---- traînée : ruban continu + quelques étincelles chaudes près de la tuyère
-      if (p.alive && v.missile.visible) {
-        const tail = v.missile.localToWorld(tmpV.set(0, 0, 1.9)).clone();
-        v.trail.width = p.boosting ? 0.75 : 0.5;
-        v.trail.push(tail);
-        if (Math.random() < 0.6) {
-          const hot = tmpC.set(v.color).lerp(WHITE, 0.5).multiplyScalar(3);
-          this.particles.emit(tail.x, tail.y, tail.z, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 4 + Math.random() * 4, hot, 0.35, 0.18, 4);
-        }
-        v.lastTail = tail;
-      } else {
-        v.lastTail = null;
-        if (v.crashT > 0) {
-          v.crashT += realDt;
-          if (v.crashT < 2.5 && Math.random() < 0.7)
-            this.particles.emit(x + (Math.random() - 0.5) * 3, y, -z, (Math.random() - 0.5) * 3, 6 + Math.random() * 6, (Math.random() - 0.5) * 3, new Color('#ff8a40').multiplyScalar(2.5), 2.5, 1.2, 1);
-        }
+      // ---- traînées : rubans continus + étincelles chaudes près des tuyères
+      if (p.alive) {
+        const engines = v.ship.userData.engines as [number, number, number][];
+        v.trails.forEach((tr, k) => {
+          const e = engines[k];
+          const tail = v.ship.localToWorld(tmpV.set(e[0], e[1], e[2] + 0.2));
+          tr.width = (p.boosting ? 0.62 : 0.4) * (engines.length > 1 ? 0.75 : 1);
+          tr.push(tail);
+          if (Math.random() < (p.boosting ? 0.9 : 0.4)) {
+            const hot = tmpC.set(v.color).lerp(WHITE, 0.5).multiplyScalar(3);
+            this.particles.emit(tail.x, tail.y, tail.z, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 4 + Math.random() * 4, hot, 0.35, 0.2, 4);
+          }
+        });
+      } else if (v.crashT > 0) {
+        v.crashT += realDt;
+        if (v.crashT < 2.5 && Math.random() < 0.7)
+          this.particles.emit(x + (Math.random() - 0.5) * 3, y, -z, (Math.random() - 0.5) * 3, 6 + Math.random() * 6, (Math.random() - 0.5) * 3, new Color('#ff8a40').multiplyScalar(2.5), 2.5, 1.2, 1);
       }
 
-      // ---- caméra posée sur le décor : suit l'axe de la rue, le missile se balade dans l'image
+      // ---- caméra
       const speed01 = clamp((p.speed - 60) / 240, 0, 1);
-      const axisZ = z - (this.views.length > 1 ? CAM_BACK + 5 : CAM_BACK);
-      const axis = this.world.pathAt(Math.max(0, axisZ));
-      const ahead = this.world.pathAt(z + 70);
-      // la caméra suit juste assez pour que le missile reste dans l'image, même en écran partagé
-      const multi = this.views.length > 1;
-      const camBack = multi ? CAM_BACK + 5 : CAM_BACK;
-      const visHalfW = Math.tan(((v.fov * Math.PI) / 180) / 2) * v.camera.aspect * camBack * 0.7;
-      const maxOff = this.world.districtDef(z).halfW + 1.5;
-      const followX = clamp(1 - visHalfW / maxOff, CAM_FOLLOW_X, 0.9);
-      const tx = axis.x + (x - axis.x) * followX;
-      const ty = Math.max(3, axis.y + (multi ? CAM_UP + 1.5 : CAM_UP) + (y - axis.y) * (multi ? 0.5 : CAM_FOLLOW_Y));
-      const k = smooth(p.alive ? 7 : 2);
-      v.camX += (tx - v.camX) * k;
-      v.camY += (ty - v.camY) * k;
-      v.lookX += (ahead.x + (x - ahead.x) * followX - v.lookX) * smooth(4);
-      v.lookY += (ahead.y + (y - ahead.y) * CAM_FOLLOW_Y * 0.5 - v.lookY) * smooth(4);
+      const cam = v.camera;
       v.shake = Math.max(0, v.shake - realDt * 2.5);
       v.shakeT += realDt;
       v.flash = Math.max(0, v.flash - realDt * 2.5);
-      const sk = v.shake * v.shake * 0.6;
-      const shx = (Math.sin(v.shakeT * 37) + Math.sin(v.shakeT * 61) * 0.5) * sk;
-      const shy = (Math.sin(v.shakeT * 43 + 1) + Math.sin(v.shakeT * 71) * 0.5) * sk;
-      const cam = v.camera;
-      cam.position.set(v.camX + shx, v.camY + shy, -(z - camBack));
-      cam.up.set(0, 1, 0);
-      cam.lookAt(v.lookX, v.lookY, -(z + 70));
-      const fovTarget = 60 + speed01 * 14 + (p.boosting ? 6 : 0) - (p.brakeT > 0 ? 4 : 0);
-      v.fov += (fovTarget - v.fov) * smooth(4);
+      if (this.showcase && !multi) {
+        // présentation : la caméra tourne lentement autour de la fusée
+        const a = this.orbit * 0.45;
+        cam.position.set(x + Math.sin(a) * 9.5, y + 2.6 + Math.sin(a * 0.7) * 1.2, -z + Math.cos(a) * 9.5);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(x, y + 0.3, -z);
+        v.fov += (46 - v.fov) * smooth(4);
+        v.camX = cam.position.x;
+        v.camY = cam.position.y;
+        v.lookX = x;
+        v.lookY = y;
+      } else {
+        // posée sur le décor : elle suit l'axe de la rue, la fusée se balade dans l'image
+        const camBack = multi ? CAM_BACK + 5 : CAM_BACK;
+        const axis = this.world.pathAt(Math.max(0, z - camBack));
+        const ahead = this.world.pathAt(z + 70);
+        // la caméra suit juste assez pour que la fusée reste dans l'image, même en écran partagé
+        const visHalfW = Math.tan(((v.fov * Math.PI) / 180) / 2) * cam.aspect * camBack * 0.7;
+        const maxOff = this.world.districtDef(z).halfW + 1.5;
+        const followX = clamp(1 - visHalfW / maxOff, CAM_FOLLOW_X, 0.9);
+        const tx = axis.x + (x - axis.x) * followX;
+        const ty = Math.max(3, axis.y + (multi ? CAM_UP + 1.5 : CAM_UP) + (y - axis.y) * (multi ? 0.5 : CAM_FOLLOW_Y));
+        const k = smooth(p.alive ? 7 : 2.5);
+        v.camX += (tx - v.camX) * k;
+        v.camY += (ty - v.camY) * k;
+        v.lookX += (ahead.x + (x - ahead.x) * followX - v.lookX) * smooth(4);
+        v.lookY += (ahead.y + (y - ahead.y) * CAM_FOLLOW_Y * 0.5 - v.lookY) * smooth(4);
+        const sk = v.shake * v.shake * 0.6;
+        const shx = (Math.sin(v.shakeT * 37) + Math.sin(v.shakeT * 61) * 0.5) * sk;
+        const shy = (Math.sin(v.shakeT * 43 + 1) + Math.sin(v.shakeT * 71) * 0.5) * sk;
+        cam.position.set(v.camX + shx, v.camY + shy, -(z - camBack));
+        // légère inclinaison de l'horizon dans les virages
+        cam.up.set(Math.sin(v.bank * (this.calm ? 0.04 : 0.1)), 1, 0);
+        cam.lookAt(v.lookX, v.lookY, -(z + 70));
+        const fovTarget = 60 + speed01 * 14 + (p.boosting ? 7 : 0) - (p.brakeT > 0 ? 4 : 0);
+        v.fov += (fovTarget - v.fov) * smooth(4);
+      }
       cam.fov = v.fov;
       cam.updateProjectionMatrix();
 
@@ -544,24 +659,35 @@ export class GameRenderer {
         if (gp) v.ghost.position.set(gp.x, gp.y, -gp.z);
       }
 
+      const fast = p.alive && !this.showcase ? 1 : 0;
       views.push({
         camera: cam,
         rect: this.rects[i],
-        speed: p.alive ? speed01 * 0.6 + (p.boosting ? 0.4 : 0) : 0,
+        speed: fast * (speed01 * 0.6 + (p.boosting ? 0.4 : 0)),
         aberration: p.boosting ? 1 : p.slowmoT > 0 ? 0.4 : 0,
         flash: v.flash,
         flashColor: v.flashColor,
+        blur: this.calm ? 0 : fast * (speed01 * 0.16 + (p.boosting ? 0.4 : 0)),
         before: () => this.beforeView(v, t),
       });
     });
+
+    // autres joueurs en ligne
+    for (const r of this.remotes) {
+      r.group.visible = r.visible;
+      if (!r.visible) continue;
+      r.group.position.set(r.x, r.y, -r.z);
+      r.group.rotation.set(0, 0, -clamp(r.vx / Math.max(1, 0.6 * r.speed), -1, 1) * 0.9, 'YXZ');
+    }
 
     this.particles.update(realDt);
     const v0 = this.views[0];
     if (v0) {
       this.traffic.update(realDt, v0.pilot.z, this.world);
-      this.traffic.points.visible = this.world.districtDef(v0.pilot.z).ceiling === undefined;
+      const d0 = this.world.districtDef(v0.pilot.z);
+      this.traffic.points.visible = d0.ceiling === undefined && v0.atmos.ground !== 2;
       this.renderer.toneMappingExposure = v0.atmos.exposure;
-      this.post.setGrade(v0.atmos.grade);
+      this.post.setGrade(v0.atmos.grade, v0.atmos.bloom);
     }
     if (this.debugLines && v0) this.updateDebug(v0.pilot, t);
     this.post.render(views, t);
@@ -578,7 +704,7 @@ export class GameRenderer {
     this.hemi.color.copy(a.hemiSky);
     this.hemi.groundColor.copy(a.hemiGround);
     this.hemi.intensity = a.hemiIntensity;
-    const focus = tmpV.set(v.pilot.x, 0, -(pz + 60));
+    const focus = tmpV2.set(v.pilot.x, 0, -(pz + 60));
     this.sun.target.position.copy(focus);
     this.sun.position.copy(focus).addScaledVector(a.sunDir, 300);
     this.sun.target.updateMatrixWorld();
@@ -588,8 +714,8 @@ export class GameRenderer {
     this.scene.environmentIntensity = a.envIntensity;
     this.applySky(this.skyMat, a);
     this.sky.position.copy(v.camera.position);
-    for (const o of this.views) o.trail.orient(v.camera);
     ambient.uNight.value = a.night;
+    ambient.uAccent.value.copy(a.accent);
     ambient.uNeonA.value.copy(a.neonA);
     ambient.uNeonB.value.copy(a.neonB);
     ambient.uWindow.value.copy(a.window);
@@ -600,21 +726,33 @@ export class GameRenderer {
       const zz = Math.max(0, z0 + k * PATH_STEP_SHADER);
       gu.uPath.value[k].set(this.world.pathAt(zz).x, this.world.districtDef(zz).halfW);
     }
-    gu.uWater.value = a.water > 0.5 ? 1 : 0;
+    gu.uGround.value = a.ground;
     gu.uAsphalt.value.copy(a.asphalt);
     this.ground.position.set(Math.round(v.camera.position.x / 10) * 10, 0, Math.round(v.camera.position.z / 10) * 10);
     this.city.prepareView(t, (id) => v.pilot.isTaken(id));
-    ambient.uLightPos.value.copy(v.missile.position);
+    ambient.uLightPos.value.copy(v.ship.position);
     ambient.uLightPos.value.z += 1.5;
     ambient.uLightCol.value.set(v.color).multiplyScalar(v.pilot.alive ? (v.pilot.boosting ? 1.0 : 0.5) : 0);
     const tunnel = this.world.districtDef(pz).ceiling !== undefined;
-    this.ceiling.visible = !tunnel;
+    this.ceiling.visible = !tunnel && !this.showcase;
     if (!tunnel) {
       const cy = this.world.ceilingAt(pz + 20);
       this.ceiling.position.set(v.pilot.x, cy, -(pz + 600));
-      this.ceilingMat.uniforms.uNear.value = clamp(1 - (cy - v.pilot.y) / 7, 0, 1);
+      this.ceilingMat.uniforms.uNear.value = clamp(1 - (cy - v.pilot.y) / 8, 0, 1);
     }
-    for (const o of this.views) if (o.ghost) o.ghost.visible = o === v && !!o.ghostPos;
+    // dans chaque vue : sa propre fusée pleine, les autres en silhouette
+    for (const o of this.views) {
+      const own = o === v;
+      o.ship.visible = own && o.shipShown;
+      o.shadowShip.visible = !own && o.pilot.alive;
+      o.blob.visible = own && o.pilot.alive;
+      o.reticle.visible = own && o.pilot.alive && !o.pilot.finished && !this.showcase;
+      for (const tr of o.trails) {
+        tr.mesh.visible = o.pilot.alive;
+        tr.orient(v.camera);
+      }
+      if (o.ghost) o.ghost.visible = own && !!o.ghostPos;
+    }
   }
 
   private updateDebug(p: Pilot, t: number) {

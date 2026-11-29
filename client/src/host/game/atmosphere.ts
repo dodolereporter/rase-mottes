@@ -1,11 +1,12 @@
-// Ambiance de chaque quartier : heure du jour, soleil, ciel, brouillard, teintes.
+// Ambiance de chaque quartier : heure du jour, soleil, ciel, brume, teintes, type de sol.
 import { Color, Vector3 } from 'three';
 import { District } from '../../../../shared/world';
 
 export interface Atmosphere {
   skyTop: Color;
+  skyMid: Color;
   skyHorizon: Color;
-  haze: Color; // couleur du brouillard / perspective aérienne
+  haze: Color; // couleur de la brume / perspective aérienne
   sunColor: Color;
   sunIntensity: number;
   sunDir: Vector3; // vers le soleil (repère three : -z = vers l'avant)
@@ -15,15 +16,18 @@ export interface Atmosphere {
   envIntensity: number;
   fogDensity: number;
   exposure: number;
-  night: number; // 0 = jour (fenêtres éteintes), 1 = nuit
+  night: number; // 0 = jour (fenêtres éteintes), 1 = nuit (fenêtres et néons allumés)
+  accent: Color; // énergie des obstacles : toujours chaude, c'est LE signal de danger
   neonA: Color;
   neonB: Color;
   window: Color;
   tints: Color[]; // teintes de façades
   clouds: number;
-  water: number;
+  stars: number;
+  ground: number; // 0 route, 1 eau, 2 sable, 3 dalle de tunnel
   asphalt: Color;
   grade: Color; // teinte d'étalonnage (multiplicatif léger)
+  bloom: number;
 }
 
 const c = (h: string) => new Color(h);
@@ -33,158 +37,226 @@ const sun = (azDeg: number, elDeg: number) => {
   return new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
 };
 
-// Direction artistique « pastel premium » : lumière douce, matières mates, brume claire.
-// La ville reste calme et désaturée ; seuls la fusée (vive) et les obstacles (encre + corail) ressortent.
+const DANGER = '#ff4a26';
+
+// Direction artistique « ciné-arcade » : une heure du jour franche par quartier, des ombres
+// colorées, des ciels saturés. Trois familles de couleurs ne se mélangent jamais :
+// le danger (orange vif, émissif), les bonus (or et cyan) et le décor (tout le reste).
 export const ATMOS: Record<District, Atmosphere> = {
-  // Golden hour : ciel pêche, façades crème
+  // Heure dorée : soleil rasant, ombres bleu-violet
   [District.Downtown]: {
-    skyTop: c('#9db7d9'),
-    skyHorizon: c('#f7d9c4'),
-    haze: c('#efdccd'),
-    sunColor: c('#ffe3c4'),
-    sunIntensity: 2.4,
-    sunDir: sun(-25, 14),
-    hemiSky: c('#dfe7f3'),
-    hemiGround: c('#d9c8b8'),
-    hemiIntensity: 1.6,
-    envIntensity: 0.6,
-    fogDensity: 0.0021,
-    exposure: 1.0,
-    night: 0,
-    neonA: c('#ff6b4a'),
-    neonB: c('#ffb199'),
-    window: c('#fff4e4'),
-    tints: [c('#f1ebe2'), c('#e8dccb'), c('#dfe6da'), c('#efd9cf'), c('#e4e1dc')],
-    clouds: 0.35,
-    water: 0,
-    asphalt: c('#cfc8be'),
-    grade: c('#fffaf5'),
+    skyTop: c('#2f55a8'),
+    skyMid: c('#e78a6a'),
+    skyHorizon: c('#ffd08a'),
+    haze: c('#f0a37c'),
+    sunColor: c('#ffb46a'),
+    sunIntensity: 3.6,
+    sunDir: sun(-22, 13),
+    hemiSky: c('#8ea4e6'),
+    hemiGround: c('#5b4257'),
+    hemiIntensity: 1.15,
+    envIntensity: 0.75,
+    fogDensity: 0.00185,
+    exposure: 1.02,
+    night: 0.22,
+    accent: c(DANGER),
+    neonA: c('#ff8a3c'),
+    neonB: c('#ffd27a'),
+    window: c('#ffd9a0'),
+    tints: [c('#d9b89c'), c('#c79a86'), c('#e6d3b4'), c('#a58c96'), c('#b9c0c8'), c('#e9dfcf')],
+    clouds: 0.5,
+    stars: 0,
+    ground: 0,
+    asphalt: c('#4a4753'),
+    grade: c('#fff6ee'),
+    bloom: 0.34,
   },
-  // Quartier terracotta : argile, sable, après-midi chaud
+  // Fonderie : smog ambré, brique et rouille
   [District.Industrial]: {
-    skyTop: c('#a8c3d6'),
-    skyHorizon: c('#f4dfc6'),
-    haze: c('#eedcc6'),
-    sunColor: c('#fff0d8'),
-    sunIntensity: 2.8,
-    sunDir: sun(30, 30),
-    hemiSky: c('#e2ebf2'),
-    hemiGround: c('#d8b89c'),
-    hemiIntensity: 1.5,
-    envIntensity: 0.5,
-    fogDensity: 0.0026,
+    skyTop: c('#5a6a7c'),
+    skyMid: c('#c9a27a'),
+    skyHorizon: c('#f2c283'),
+    haze: c('#d8a56c'),
+    sunColor: c('#ffd29a'),
+    sunIntensity: 2.9,
+    sunDir: sun(28, 26),
+    hemiSky: c('#b8c2cc'),
+    hemiGround: c('#6a4a38'),
+    hemiIntensity: 1.1,
+    envIntensity: 0.55,
+    fogDensity: 0.003,
     exposure: 1.0,
-    night: 0,
-    neonA: c('#ff6b4a'),
-    neonB: c('#ffc27a'),
-    window: c('#fff2e0'),
-    tints: [c('#e3b9a0'), c('#d9a58b'), c('#ecd3bd'), c('#c98e74'), c('#f0e2d2')],
-    clouds: 0.25,
-    water: 0,
-    asphalt: c('#d2c3b2'),
-    grade: c('#fff8f2'),
+    night: 0.12,
+    accent: c(DANGER),
+    neonA: c('#ffb000'),
+    neonB: c('#ff7a3c'),
+    window: c('#ffe2b0'),
+    tints: [c('#a8644a'), c('#bf7d56'), c('#8a8078'), c('#b3a694'), c('#6f7f88'), c('#c9966c')],
+    clouds: 0.75,
+    stars: 0,
+    ground: 0,
+    asphalt: c('#4d4640'),
+    grade: c('#fff4e6'),
+    bloom: 0.3,
   },
-  // Verre et ciel : midi limpide, tours blanches
+  // Canyon de verre : midi limpide, tours miroir
   [District.Canyon]: {
-    skyTop: c('#7fb0e6'),
-    skyHorizon: c('#e6f1fb'),
-    haze: c('#dde9f4'),
-    sunColor: c('#ffffff'),
-    sunIntensity: 3.0,
-    sunDir: sun(20, 55),
-    hemiSky: c('#e8f1fb'),
-    hemiGround: c('#cfd6de'),
-    hemiIntensity: 1.6,
-    envIntensity: 1.0,
-    fogDensity: 0.0017,
-    exposure: 0.95,
+    skyTop: c('#1458c8'),
+    skyMid: c('#5fa6ee'),
+    skyHorizon: c('#cfeaff'),
+    haze: c('#bfdcf6'),
+    sunColor: c('#fffaf0'),
+    sunIntensity: 3.8,
+    sunDir: sun(18, 58),
+    hemiSky: c('#d9e8fb'),
+    hemiGround: c('#a69f94'),
+    hemiIntensity: 1.1,
+    envIntensity: 1.25,
+    fogDensity: 0.0015,
+    exposure: 0.98,
     night: 0,
-    neonA: c('#ff6b4a'),
-    neonB: c('#7fb0e6'),
+    accent: c(DANGER),
+    neonA: c('#3cc8ff'),
+    neonB: c('#ffffff'),
     window: c('#ffffff'),
-    tints: [c('#f4f6f8'), c('#e3e9ef'), c('#dfe7e3'), c('#eceff3'), c('#d7dee6')],
-    clouds: 0.3,
-    water: 0,
-    asphalt: c('#cdd0d4'),
-    grade: c('#f8fbff'),
+    tints: [c('#f4f2ee'), c('#8fb6e0'), c('#e9e2d6'), c('#dbe6f0'), c('#4a78b4'), c('#c9d6e2')],
+    clouds: 0.35,
+    stars: 0,
+    ground: 0,
+    asphalt: c('#4b4d55'),
+    grade: c('#f4f9ff'),
+    bloom: 0.26,
   },
-  // Tunnel : carrelage sauge, lumière blanche et douce
+  // Tunnel : sombre, rampes lumineuses, tout ce qui brille ressort
   [District.Metro]: {
-    skyTop: c('#e9efe9'),
-    skyHorizon: c('#eef2ec'),
-    haze: c('#dfe6de'),
+    skyTop: c('#05080f'),
+    skyMid: c('#0a1220'),
+    skyHorizon: c('#132238'),
+    haze: c('#0d1826'),
     sunColor: c('#000000'),
     sunIntensity: 0,
     sunDir: sun(0, 70),
-    hemiSky: c('#f6faf5'),
-    hemiGround: c('#cfd8cc'),
-    hemiIntensity: 2.2,
-    envIntensity: 0.4,
-    fogDensity: 0.006,
-    exposure: 1.0,
-    night: 0.2,
-    neonA: c('#ff6b4a'),
-    neonB: c('#9db88a'),
-    window: c('#ffffff'),
-    tints: [c('#cfdccb'), c('#dfe8dc'), c('#c2d1bd')],
+    hemiSky: c('#6f9ad0'),
+    hemiGround: c('#1c2a3c'),
+    hemiIntensity: 1.0,
+    envIntensity: 0.35,
+    fogDensity: 0.0042,
+    exposure: 1.12,
+    night: 1,
+    accent: c(DANGER),
+    neonA: c('#3ce0ff'),
+    neonB: c('#7a8cff'),
+    window: c('#cfe6ff'),
+    tints: [c('#27384c'), c('#22323f'), c('#2e4258')],
     clouds: 0,
-    water: 0,
-    asphalt: c('#c9cfc6'),
-    grade: c('#fbfffb'),
+    stars: 0,
+    ground: 3,
+    asphalt: c('#1c2430'),
+    grade: c('#f2f8ff'),
+    bloom: 0.5,
   },
-  // Port menthe : matin brumeux, eau turquoise pâle
+  // Docks : aube rose et turquoise, eau miroir
   [District.Port]: {
-    skyTop: c('#a9cfd8'),
-    skyHorizon: c('#f3e7dc'),
-    haze: c('#e3ece8'),
-    sunColor: c('#fff1e4'),
-    sunIntensity: 2.2,
-    sunDir: sun(-35, 18),
-    hemiSky: c('#e6f2f2'),
-    hemiGround: c('#c9d8d3'),
-    hemiIntensity: 1.6,
-    envIntensity: 0.8,
-    fogDensity: 0.0024,
+    skyTop: c('#3f72b8'),
+    skyMid: c('#f0a6a6'),
+    skyHorizon: c('#ffd9b8'),
+    haze: c('#e9bdb8'),
+    sunColor: c('#ffc9a4'),
+    sunIntensity: 3.0,
+    sunDir: sun(-38, 11),
+    hemiSky: c('#a8c4ea'),
+    hemiGround: c('#4a6878'),
+    hemiIntensity: 1.2,
+    envIntensity: 1.0,
+    fogDensity: 0.002,
     exposure: 1.0,
+    night: 0.15,
+    accent: c(DANGER),
+    neonA: c('#3cd6c8'),
+    neonB: c('#ffb199'),
+    window: c('#ffe6c8'),
+    tints: [c('#e2d8c6'), c('#5f93a6'), c('#c8704e'), c('#efe7d8'), c('#3f6078'), c('#d8b25a')],
+    clouds: 0.55,
+    stars: 0,
+    ground: 1,
+    asphalt: c('#4f5560'),
+    grade: c('#fff7f4'),
+    bloom: 0.32,
+  },
+  // Nuit électrique : néons, fenêtres allumées, bitume mouillé
+  [District.Night]: {
+    skyTop: c('#04051a'),
+    skyMid: c('#1a1048'),
+    skyHorizon: c('#5a2476'),
+    haze: c('#241238'),
+    sunColor: c('#8fa4ff'),
+    sunIntensity: 0.9,
+    sunDir: sun(-30, 42),
+    hemiSky: c('#6a5ac8'),
+    hemiGround: c('#2a1430'),
+    hemiIntensity: 1.05,
+    envIntensity: 0.9,
+    fogDensity: 0.0021,
+    exposure: 1.05,
+    night: 1,
+    accent: c(DANGER),
+    neonA: c('#19e3ff'),
+    neonB: c('#ff3fb4'),
+    window: c('#ffc978'),
+    tints: [c('#2a2c48'), c('#34284a'), c('#1f3050'), c('#3a2f44'), c('#24364a')],
+    clouds: 0.25,
+    stars: 1,
+    ground: 0,
+    asphalt: c('#1a1b26'),
+    grade: c('#f6f2ff'),
+    bloom: 0.48,
+  },
+  // Canyon rouge : mesas, sable, soleil blanc
+  [District.Desert]: {
+    skyTop: c('#1f6fd0'),
+    skyMid: c('#7fbcf0'),
+    skyHorizon: c('#ffe6b8'),
+    haze: c('#f2c79c'),
+    sunColor: c('#fff2d6'),
+    sunIntensity: 3.9,
+    sunDir: sun(-35, 38),
+    hemiSky: c('#a8cdf6'),
+    hemiGround: c('#b06a3c'),
+    hemiIntensity: 1.15,
+    envIntensity: 0.6,
+    fogDensity: 0.0016,
+    exposure: 0.98,
     night: 0,
-    neonA: c('#ff6b4a'),
-    neonB: c('#7cc7c3'),
+    accent: c(DANGER),
+    neonA: c('#ffb000'),
+    neonB: c('#ffffff'),
     window: c('#ffffff'),
-    tints: [c('#e9efe8'), c('#d4e4df'), c('#f0e6dc'), c('#e2dccf'), c('#cfe0e6')],
-    clouds: 0.3,
-    water: 1,
-    asphalt: c('#cfd3cf'),
-    grade: c('#f8fffd'),
+    tints: [c('#c8643c'), c('#b5532f'), c('#d98250'), c('#a34a2a'), c('#e09a66')],
+    clouds: 0.2,
+    stars: 0,
+    ground: 2,
+    asphalt: c('#d9a066'),
+    grade: c('#fff8ee'),
+    bloom: 0.26,
   },
 };
 
+const COLORS = ['skyTop', 'skyMid', 'skyHorizon', 'haze', 'sunColor', 'hemiSky', 'hemiGround', 'accent', 'neonA', 'neonB', 'window', 'asphalt', 'grade'] as const;
+const NUMBERS = ['sunIntensity', 'hemiIntensity', 'envIntensity', 'fogDensity', 'exposure', 'night', 'clouds', 'stars', 'bloom'] as const;
+
 export function cloneAtmos(a: Atmosphere): Atmosphere {
-  return {
-    ...a,
-    skyTop: a.skyTop.clone(),
-    skyHorizon: a.skyHorizon.clone(),
-    haze: a.haze.clone(),
-    sunColor: a.sunColor.clone(),
-    sunDir: a.sunDir.clone(),
-    hemiSky: a.hemiSky.clone(),
-    hemiGround: a.hemiGround.clone(),
-    neonA: a.neonA.clone(),
-    neonB: a.neonB.clone(),
-    window: a.window.clone(),
-    tints: a.tints.map((t) => t.clone()),
-    asphalt: a.asphalt.clone(),
-    grade: a.grade.clone(),
-  };
+  const out = { ...a, sunDir: a.sunDir.clone(), tints: a.tints.map((t) => t.clone()) };
+  for (const k of COLORS) out[k] = a[k].clone();
+  return out;
 }
 
 /** Mélange a -> b dans out (transition entre quartiers). */
 export function mixAtmos(a: Atmosphere, b: Atmosphere, t: number, out: Atmosphere): Atmosphere {
-  for (const k of ['skyTop', 'skyHorizon', 'haze', 'sunColor', 'hemiSky', 'hemiGround', 'neonA', 'neonB', 'window', 'asphalt', 'grade'] as const)
-    out[k].copy(a[k]).lerp(b[k], t);
+  for (const k of COLORS) out[k].copy(a[k]).lerp(b[k], t);
   out.sunDir.copy(a.sunDir).lerp(b.sunDir, t).normalize();
-  for (const k of ['sunIntensity', 'hemiIntensity', 'envIntensity', 'fogDensity', 'exposure', 'night', 'clouds', 'water'] as const)
-    out[k] = a[k] + (b[k] - a[k]) * t;
+  for (const k of NUMBERS) out[k] = a[k] + (b[k] - a[k]) * t;
   out.tints = t < 0.5 ? a.tints : b.tints;
+  out.ground = t < 0.5 ? a.ground : b.ground;
   return out;
 }
 
@@ -212,4 +284,10 @@ export const KIND_CODE: Record<string, number> = {
   door: 8,
   roofbox: 15,
   palm: 16,
+  tunnelwall: 17,
+  rock: 18,
+  bridge: 19,
+  foliage: 20,
+  pole: 21,
+  finish: 22,
 };

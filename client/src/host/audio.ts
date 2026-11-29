@@ -27,8 +27,9 @@ export class AudioEngine {
   private beat = 0;
   private intensity = 0;
   private running = false;
-  private enginesOn = false;
   muted = false;
+  private musicVol = 0.7;
+  private sfxVol = 0.9;
 
   get started() {
     return !!this.ctx && this.ctx.state === 'running';
@@ -54,9 +55,10 @@ export class AudioEngine {
     comp.ratio.value = 4;
     this.master.connect(comp).connect(ctx.destination);
     this.sfx = ctx.createGain();
+    this.sfx.gain.value = this.sfxVol;
     this.sfx.connect(this.master);
     this.music = ctx.createGain();
-    this.music.gain.value = 0.38;
+    this.music.gain.value = 0.5 * this.musicVol;
     this.musicFilter = ctx.createBiquadFilter();
     this.musicFilter.type = 'lowpass';
     this.musicFilter.frequency.value = 900;
@@ -105,11 +107,19 @@ export class AudioEngine {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.05);
   }
 
+  /** Volumes 0..1 (réglages). */
+  setVolumes(music: number, sfx: number) {
+    this.musicVol = music;
+    this.sfxVol = sfx;
+    if (!this.ctx) return;
+    this.music.gain.setTargetAtTime(0.5 * music, this.ctx.currentTime, 0.05);
+    this.sfx.gain.setTargetAtTime(sfx, this.ctx.currentTime, 0.05);
+  }
+
   /** Mise à jour continue : vitesse normalisée 0..1, boost, en vol ou non, échelle de temps. */
   update(speed01: number, boosting: boolean, flying: boolean, timeScale: number) {
     if (!this.ctx || !this.running) return;
     const t = this.ctx.currentTime;
-    this.enginesOn = flying;
     const base = 55 + speed01 * 110 + (boosting ? 25 : 0);
     for (const o of this.engineOsc) o.frequency.setTargetAtTime(base * timeScale, t, 0.05);
     this.engineFilter.frequency.setTargetAtTime((300 + speed01 * 1800 + (boosting ? 1500 : 0)) * timeScale, t, 0.05);
@@ -125,7 +135,7 @@ export class AudioEngine {
 
   private scheduleMusic() {
     const ctx = this.ctx!;
-    const bpm = 96 + this.intensity * 22;
+    const bpm = 104 + this.intensity * 28;
     const step = 60 / bpm / 4; // doubles croches
     while (this.nextBeat < ctx.currentTime + 0.12) {
       this.playStep(this.beat, this.nextBeat, step);
@@ -271,6 +281,33 @@ export class AudioEngine {
       o.start(t);
       o.stop(t + 0.3);
     });
+  }
+
+  /** Éclat : petite note qui monte avec le combo. */
+  gem(combo: number) {
+    this.blip([NOTE(84 + Math.min(12, combo))], 'sine', 0, 0.07);
+  }
+  /** Navigation dans les menus. */
+  ui(kind: 'move' | 'ok' | 'back') {
+    if (kind === 'move') this.blip([NOTE(76)], 'triangle', 0, 0.05);
+    else if (kind === 'ok') this.blip([NOTE(72), NOTE(79)], 'triangle', 0.05, 0.09);
+    else this.blip([NOTE(67), NOTE(62)], 'triangle', 0.05, 0.07);
+  }
+  respawn() {
+    this.blip([NOTE(60), NOTE(67), NOTE(72)], 'triangle', 0.07, 0.12);
+  }
+  turbo() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const f = this.noise(t, 0.9, 'bandpass', 500, 0.6, this.sfx);
+    f.frequency.setValueAtTime(400, t);
+    f.frequency.exponentialRampToValueAtTime(5000, t + 0.7);
+    f.Q.value = 2;
+    this.blip([NOTE(69), NOTE(76), NOTE(81), NOTE(88)], 'sawtooth', 0.05, 0.06);
+  }
+  /** Fanfare d'arrivée ou de victoire. */
+  fanfare(win: boolean) {
+    this.blip(win ? [NOTE(72), NOTE(76), NOTE(79), NOTE(84), NOTE(88), NOTE(91)] : [NOTE(72), NOTE(76), NOTE(79)], 'square', 0.09, 0.09);
   }
 
   ring(perfect: boolean) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boxesOverlap, makeBox } from '../../shared/collision';
-import { CHUNK_LEN, Collider, MISSILE_RADIUS, World, minGap, rotorAngle } from '../../shared/world';
+import { CHUNK_LEN, Collider, DISTRICT_COUNT, MISSILE_RADIUS, World, minGap, rotorAngle } from '../../shared/world';
 
 /** À tout instant, il reste dans le tube un point où le missile passe à côté de la barre. */
 function rotorPassable(col: Collider, p: { x: number; y: number }, g: number): boolean {
@@ -65,6 +65,57 @@ describe('ville procédurale', () => {
       if (errors.length > 5) break;
     }
     expect(errors).toEqual([]);
+  });
+
+  it('fait apparaître tous les quartiers', () => {
+    const w = new World(99);
+    const seen = new Set<number>();
+    for (let z = 0; z < 12000; z += 500) seen.add(w.districtIndexAt(z));
+    expect(seen.size).toBe(DISTRICT_COUNT);
+    expect(w.districtIndexAt(10)).toBe(0);
+  });
+
+  it('pose des bonus atteignables, hors des obstacles, avec des identifiants uniques', () => {
+    for (const seed of [5, 77, 4242]) {
+      const w = new World(seed);
+      const ids = new Set<number>();
+      let gems = 0;
+      for (let ci = 0; ci < 40; ci++) {
+        const c = w.getChunk(ci);
+        const statics = c.colliders.filter((col) => !col.rotor);
+        for (const it of [...c.gems, ...c.rings, ...c.pickups]) {
+          expect(ids.has(it.id)).toBe(false);
+          ids.add(it.id);
+          expect(it.z).toBeGreaterThanOrEqual(c.z0);
+          expect(it.z).toBeLessThan(c.z1);
+          const p = w.pathAt(it.z);
+          expect(Math.abs(it.x - p.x)).toBeLessThanOrEqual(w.districtDef(it.z).halfW - 3);
+          expect(it.y).toBeGreaterThan(MISSILE_RADIUS + 1);
+          expect(it.y).toBeLessThan(w.ceilingAt(it.z) - 1);
+          const pt = makeBox(it.x - 0.5, it.y - 0.5, it.z - 0.5, it.x + 0.5, it.y + 0.5, it.z + 0.5);
+          for (const col of statics) expect(boxesOverlap(pt, col.swept)).toBe(false);
+        }
+        gems += c.gems.length;
+      }
+      expect(gems).toBeGreaterThan(150);
+    }
+  });
+
+  it('course : aucun obstacle ni bonus autour de la ligne d’arrivée', () => {
+    const w = new World(8, { finishZ: 3000, multi: true });
+    for (let ci = 13; ci < 20; ci++) {
+      const c = w.getChunk(ci);
+      for (const col of c.colliders) {
+        if (col.kind === 'wall' || col.kind === 'ceiling') continue;
+        expect(col.swept.minZ).toBeLessThan(3000 - 60);
+      }
+      for (const it of [...c.gems, ...c.rings, ...c.pickups]) expect(it.z).toBeLessThan(3000 - 30);
+      for (const pk of c.pickups) expect(['shield', 'magnet', 'turbo']).toContain(pk.type);
+    }
+    // même graine, mêmes obstacles avant l'arrivée qu'en mode infini
+    const a = new World(8, { finishZ: 3000 }).getChunk(5);
+    const b = new World(8).getChunk(5);
+    expect(JSON.stringify(a.colliders)).toBe(JSON.stringify(b.colliders));
   });
 
   it('borne la pente du chemin', () => {

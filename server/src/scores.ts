@@ -108,8 +108,8 @@ export class ScoreStore {
     if (distance > duration * 490 + 50) return { ok: false, error: 'bad_distance' };
     // vitesse min : 60 m/s × 0,55 (aérofrein) × 0,6 (ralenti)
     if (distance < duration * 15 - 50) return { ok: false, error: 'bad_distance' };
-    // score : distance ×2 au plus + bonus plafonnés
-    if (score > distance * 2 + duration * 6000 + 1000) return { ok: false, error: 'bad_score' };
+    // score : distance ×2 au plus + bonus plafonnés (combo x25, boost x2, bonus « score x2 »)
+    if (score > distance * 2 + duration * 12000 + 1000) return { ok: false, error: 'bad_score' };
     if (tok.m === 'daily') {
       const okSeeds = [dailySeed(new Date(tok.t)), dailySeed(new Date(tok.t - 3600_000))];
       if (!okSeeds.includes(tok.s)) return { ok: false, error: 'bad_seed' };

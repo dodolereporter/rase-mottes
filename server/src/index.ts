@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GAME_MODES, GameMode } from '../../shared/protocol';
+import { RaceManager } from './races';
 import { RoomManager } from './rooms';
 import { IpLimiter, ScoreStore } from './scores';
 
@@ -42,11 +43,16 @@ const rooms = new RoomManager({
   allowedOrigins: originAllowed,
   log: (m) => app.log.info(m),
 });
+const races = new RaceManager({
+  maxRooms: Number(process.env.MAX_ONLINE_ROOMS ?? 500),
+  allowedOrigins: originAllowed,
+  log: (m) => app.log.info(m),
+});
 const scores = new ScoreStore(DATA_DIR, SCORE_SECRET);
 const scoreLimiter = new IpLimiter(20, 60_000);
 const tokenLimiter = new IpLimiter(60, 60_000);
 
-app.get('/healthz', async () => ({ ok: scores.ping(), rooms: rooms.roomCount, uptime: Math.round(process.uptime()) }));
+app.get('/healthz', async () => ({ ok: scores.ping(), rooms: rooms.roomCount, online: races.roomCount, uptime: Math.round(process.uptime()) }));
 
 app.post('/api/run', async (req, reply) => {
   if (!tokenLimiter.allow(req.ip)) return reply.code(429).send({ error: 'rate_limited' });
@@ -84,13 +90,15 @@ if (STATIC_DIR) {
 }
 
 app.server.on('upgrade', (req, socket, head) => {
-  const path = (req.url ?? '').split('?')[0];
-  if (path === '/ws') rooms.handleUpgrade(req, socket, head);
-  else socket.destroy();
+  const url = new URL(req.url ?? '/', 'http://x');
+  if (url.pathname !== '/ws') socket.destroy();
+  else if (url.searchParams.get('role') === 'player') races.handleUpgrade(req, socket, head);
+  else rooms.handleUpgrade(req, socket, head);
 });
 
 const shutdown = async () => {
   rooms.close();
+  races.close();
   await app.close();
   scores.close();
   process.exit(0);

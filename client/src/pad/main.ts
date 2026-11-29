@@ -2,12 +2,9 @@ import './pad.css';
 import {
   BTN_BOOST,
   BTN_BRAKE,
-  GameMode,
   HostToPad,
-  MODE_LABEL,
   MSG_INPUT,
-  PLAYER_NAMES_COLOR,
-  Phase,
+  PadButton,
   ServerToPad,
   encodeInput,
   sanitizeName,
@@ -50,12 +47,14 @@ try {
 let ws: WebSocket | null = null;
 let roomCode = (params.get('room') ?? '').toUpperCase();
 let slot = -1;
-let color = '#22e8ff';
+let color = '#ff5a36';
 let seq = 0;
-let phase: Phase = 'lobby';
-let mode: GameMode = 'solo';
+// état de l'écran de jeu : le téléphone sert de manette en vol, de télécommande ailleurs
+let title = 'Menu';
+let inGame = false;
 let pilot = false;
-let ready = false;
+let buttons: PadButton[] = [];
+let info = '';
 let lastRtt = 0;
 let boostLevel = 0.5;
 let reconnectDelay = 500;
@@ -149,9 +148,9 @@ function renderJoin(message = '', bad = false) {
         <div class="field"><label for="name">Pseudo</label>
           <input id="name" maxlength="12" autocomplete="nickname" value="${escapeHtml(playerName)}" placeholder="3 à 12 car." /></div>
       </div>
-      <button class="primary go" id="go">${SIM ? 'Rejoindre (manette simulée)' : 'Activer le gyroscope'}</button>
+      <button class="primary go" id="go">${SIM ? 'Rejoindre (manette tactile)' : 'Activer le gyroscope'}</button>
       <div class="msg ${bad ? 'bad' : ''}" id="msg">${message}</div>
-      ${SIM ? '' : '<div class="hint">Pas de gyroscope ? <a href="?sim=1&room=' + roomCode + '" style="color:#22e8ff">manette simulée</a></div>'}
+      ${SIM ? '' : '<div class="hint">Pas de gyroscope ? <a href="?sim=1&room=' + roomCode + '">manette tactile</a></div>'}
     </div>`;
   const go = document.getElementById('go') as HTMLButtonElement;
   go.onclick = () => start();
@@ -193,7 +192,7 @@ async function start() {
     // iOS 13+ : la permission doit être demandée depuis un geste utilisateur
     const DOE = window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined;
     if (!DOE) {
-      msg.innerHTML = `Aucun capteur d'orientation détecté sur cet appareil. <a href="?sim=1&room=${roomCode}" style="color:#22e8ff">Utiliser la manette simulée</a>`;
+      msg.innerHTML = `Aucun capteur d'orientation détecté sur cet appareil. <a href="?sim=1&room=${roomCode}">Utiliser la manette tactile</a>`;
       msg.className = 'msg bad';
       return;
     }
@@ -220,7 +219,7 @@ async function start() {
   renderPad();
   if (!SIM) {
     setTimeout(() => {
-      if (!gotSensor) warn("Aucune donnée du gyroscope. Capteur absent ou bloqué ? Essaie la manette simulée (?sim=1).", 6000);
+      if (!gotSensor) warn('Aucune donnée du gyroscope. Capteur absent ou bloqué ? Essaie la manette tactile.', 6000);
     }, 1500);
   }
 }
@@ -326,21 +325,27 @@ function onServerMessage(m: ServerToPad | HostToPad) {
       break;
     case 'state':
       {
-        const prev = phase;
-        phase = m.phase;
-        mode = m.mode;
+        const wasInGame = inGame;
+        title = m.title;
+        inGame = m.inGame;
         pilot = m.pilot;
-        ready = m.ready;
-        // calibration automatique au début de chaque manche
-        // calibrage automatique au début de chaque manche : au décompte, puis au « GO »
-        if (m.phase === 'countdown' && prev !== 'countdown') recenter();
-        if (m.phase === 'playing' && prev === 'countdown') recenter();
-        if (!inGame() && lockAngle !== screenAngle()) {
+        buttons = m.buttons ?? [];
+        info = m.info ?? '';
+        if (m.color && m.color !== color) {
+          color = m.color;
+          document.documentElement.style.setProperty('--player', color);
+        }
+        // nouvelle manche : on repart de la tenue actuelle du téléphone
+        if (inGame && !wasInGame) {
+          lastResult = null;
+          recenter();
+        }
+        if (!inGame && lockAngle !== screenAngle()) {
           lockAngle = screenAngle();
           recenter();
           applyUiRotation();
         }
-        updateMenu(m.info);
+        updateMenu();
         updateBar();
       }
       break;
@@ -423,7 +428,7 @@ function renderPad() {
     ),
   );
   els.recenter.onclick = () => recenter();
-  els.pause.onclick = () => sendJson({ t: 'pause' });
+  els.pause.onclick = () => sendJson({ t: 'act', id: 'pause' });
   els.gear.onclick = () => openSettings();
   holdZone(els.zboost, (on) => {
     boostDown = on;
@@ -518,7 +523,7 @@ function setupStick() {
   boost(on: boolean) {
     boostDown = on;
   },
-  state: () => ({ slot, phase, mode, pilot, ready, rtt: lastRtt }),
+  state: () => ({ slot, title, inGame, pilot, buttons: buttons.map((b) => b.id), rtt: lastRtt }),
   send: (m: unknown) => sendJson(m),
 };
 
@@ -526,21 +531,10 @@ function setStatus(s: string) {
   if (els.status) els.status.textContent = s;
 }
 
-const PHASE_TEXT: Record<Phase, string> = {
-  lobby: 'Salon',
-  countdown: 'Prépare-toi…',
-  playing: 'En vol',
-  paused: 'Pause',
-  over: 'Crash !',
-  roundOver: 'Fin de manche',
-  partyOver: 'Fin de soirée',
-};
-
 function updateBar() {
   if (!els.pname) return;
-  els.pname.textContent = slot >= 0 ? `${playerName} · ${PLAYER_NAMES_COLOR[slot]}` : playerName;
-  const role = phase === 'playing' || phase === 'countdown' ? (pilot ? '' : ' · spectateur') : '';
-  setStatus(`${MODE_LABEL[mode]} · ${PHASE_TEXT[phase]}${role}`);
+  els.pname.textContent = playerName;
+  setStatus(inGame && !pilot ? `${title} · spectateur` : title);
 }
 
 function updatePing() {
@@ -568,70 +562,47 @@ function warn(text: string, ms: number) {
   warnTimer = window.setTimeout(() => (els.warn.hidden = true), ms);
 }
 
-function updateMenu(info?: string) {
+function updateMenu() {
   const menu = els.menu;
   if (!menu) return;
-  const show = phase === 'lobby' || phase === 'over' || phase === 'roundOver' || phase === 'partyOver' || phase === 'paused';
+  // en vol, on ne garde que les commandes ; ailleurs le téléphone pilote les menus de l'écran
+  const show = buttons.length > 0 || !inGame;
   menu.hidden = !show;
   if (!show) return;
-  const modeButtons = `<div class="modes">${(['solo', 'daily', 'party'] as GameMode[])
-    .map((md) => `<button data-mode="${md}" class="${md === mode ? 'sel' : ''}">${MODE_LABEL[md]}</button>`)
-    .join('')}</div>`;
-  let html = '';
-  if (phase === 'lobby') {
-    html = `<h2>Choisis le mode</h2>${modeButtons}
-      <button class="primary big" id="mready">${ready ? '✓ Prêt — en attente' : 'PRÊT'}</button>
-      <div class="hint">${info ?? (mode === 'party' ? 'Soirée : 2 à 4 joueurs, 3 manches. Tout le monde appuie sur Prêt.' : 'Tiens le téléphone comme un volant. Calibrage automatique au départ.')}</div>`;
-  } else if (phase === 'paused') {
-    html = `<h2>Pause</h2><button class="primary big" id="mresume">Reprendre</button><button id="mmenu">Menu</button>
-      <div class="hint">${info ?? ''}</div>`;
-  } else if (phase === 'over' || phase === 'partyOver') {
-    const r = lastResult;
-    html = `<h2>${phase === 'partyOver' ? 'Fin de la soirée' : 'Crash !'}</h2>
-      ${r ? `<div class="result"><b>${Math.floor(r.distance)} m</b>Score ${r.score.toLocaleString('fr-FR')}${r.rank ? ` · rang #${r.rank}` : ''}${r.best ? ' · record perso !' : ''}</div>` : ''}
-      <button class="primary big" id="mreplay">REJOUER</button>
-      ${modeButtons}
-      <div class="namerow"><input id="mname" maxlength="12" value="${escapeHtml(playerName)}" /><button id="msave">OK</button></div>
-      <div class="hint">${info ?? ''}</div>`;
-  } else if (phase === 'roundOver') {
-    html = `<h2>Fin de manche</h2><div class="hint">${info ?? 'Manche suivante dans un instant…'}</div>`;
-  }
+  const r = lastResult;
+  const html = `
+    <h2>${escapeHtml(r && !inGame ? r.title : title)}</h2>
+    ${r && !inGame ? `<div class="result">${r.lines.map((l, i) => (i === 0 ? `<b>${escapeHtml(l)}</b>` : escapeHtml(l))).join('<br/>')}</div>` : ''}
+    <div class="btns">${buttons.map((b) => `<button data-id="${escapeHtml(b.id)}" class="${b.primary ? 'primary big' : ''}">${escapeHtml(b.label)}</button>`).join('')}</div>
+    ${inGame ? '' : `<div class="namerow"><input id="mname" maxlength="12" value="${escapeHtml(playerName)}" aria-label="Pseudo" /><button id="msave">OK</button></div>`}
+    <div class="hint">${escapeHtml(info)}</div>`;
+  // on évite de reconstruire le menu pendant qu'on tape son pseudo
+  if (document.activeElement?.id === 'mname' && menu.dataset.sig === sig()) return;
+  menu.dataset.sig = sig();
   menu.innerHTML = html;
-  menu.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => {
+  menu.querySelectorAll<HTMLButtonElement>('[data-id]').forEach((b) => {
     b.onclick = () => {
-      mode = b.dataset.mode as GameMode;
-      sendJson({ t: 'mode', mode });
-      updateMenu(info);
+      recenter();
+      sendJson({ t: 'act', id: b.dataset.id });
     };
   });
-  const on = (id: string, fn: () => void) => {
-    const el = document.getElementById(id);
-    if (el) el.onclick = fn;
-  };
-  on('mready', () => {
-    recenter();
-    sendJson({ t: 'ready' });
-  });
-  on('mreplay', () => {
-    recenter();
-    sendJson({ t: 'replay' });
-  });
-  on('mresume', () => sendJson({ t: 'pause' }));
-  on('mmenu', () => sendJson({ t: 'menu' }));
-  on('msave', () => {
-    const v = sanitizeName((document.getElementById('mname') as HTMLInputElement).value);
-    if (!v) return warn('Pseudo : 3 à 12 caractères', 2000);
-    playerName = v;
-    try {
-      localStorage.setItem('rm_name', v);
-    } catch {
-      /* */
-    }
-    sendJson({ t: 'name', name: v });
-    updateBar();
-    warn('Pseudo enregistré', 1200);
-  });
+  const save = document.getElementById('msave');
+  if (save)
+    save.onclick = () => {
+      const v = sanitizeName((document.getElementById('mname') as HTMLInputElement).value);
+      if (!v) return warn('Pseudo : 3 à 12 caractères', 2000);
+      playerName = v;
+      try {
+        localStorage.setItem('rm_name', v);
+      } catch {
+        /* */
+      }
+      sendJson({ t: 'name', name: v });
+      updateBar();
+      warn('Pseudo enregistré', 1200);
+    };
 }
+const sig = () => `${title}|${inGame}|${buttons.map((b) => b.id + b.label).join(',')}|${lastResult?.title ?? ''}|${lastResult?.lines.join(',') ?? ''}`;
 
 function openSettings() {
   const s = els.settings;
@@ -669,11 +640,10 @@ function openSettings() {
 }
 
 // l'orientation d'écran change : les axes changent, on recentre
-const inGame = () => phase === 'countdown' || phase === 'playing' || phase === 'paused';
 const onRotate = () =>
   setTimeout(() => {
     // hors manche, on suit l'écran normalement ; en manche, tout reste figé
-    if (!inGame() && lockAngle !== screenAngle()) {
+    if (!inGame && lockAngle !== screenAngle()) {
       lockAngle = screenAngle();
       recenter();
     }

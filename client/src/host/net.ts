@@ -19,7 +19,6 @@ export interface PadState {
   connected: boolean;
   reserved: boolean; // emplacement réservé (déconnecté < 30 s)
   name: string;
-  ready: boolean;
   // entrées filtrées
   x: number;
   y: number;
@@ -61,7 +60,6 @@ export class HostNet {
       connected: false,
       reserved: false,
       name: `Joueur ${slot + 1}`,
-      ready: false,
       x: 0,
       y: 0,
       boost: false,
@@ -96,7 +94,6 @@ export class HostNet {
       for (const p of this.pads) {
         p.connected = false;
         p.reserved = false;
-        p.ready = false;
       }
       this.ev.onDisconnect();
       setTimeout(() => this.connect(), 1500);
@@ -128,7 +125,6 @@ export class HostNet {
         p.fx.reset();
         p.fy.reset();
         if (!m.resumed) {
-          p.ready = false;
           p.name = `Joueur ${m.slot + 1}`;
           p.lost = p.late = p.received = 0;
         }
@@ -139,7 +135,6 @@ export class HostNet {
         const p = this.pads[m.slot];
         p.connected = false;
         p.reserved = !m.final;
-        if (m.final) p.ready = false;
         p.x = p.y = 0;
         p.boost = p.brake = false;
         this.ev.onPadLeave(m.slot, m.final);

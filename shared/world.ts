@@ -28,9 +28,27 @@ export enum District {
   Canyon = 2,
   Metro = 3,
   Port = 4,
+  Night = 5,
+  Desert = 6,
 }
-export const DISTRICT_COUNT = 5;
-export const DISTRICT_NAMES = ['Centre-ville néon', 'Zone industrielle', 'Canyon de verre', 'Tunnel de métro', 'Le Port'];
+export const DISTRICT_COUNT = 7;
+export const DISTRICT_NAMES = ['Centre-ville', 'La Fonderie', 'Canyon de verre', 'Tunnel express', 'Les Docks', 'Nuit électrique', 'Canyon rouge'];
+export const DISTRICT_TAGLINES = [
+  'Heure dorée sur les boulevards',
+  'Fumées, grues et portiques',
+  'Midi entre les tours miroir',
+  'Plein gaz sous la ville',
+  'Aube sur les conteneurs',
+  'Néons, lasers et drones',
+  'Les mesas du bout du monde',
+];
+
+export interface WorldOptions {
+  /** Ligne d'arrivée (course) : plus aucun obstacle au-delà. */
+  finishZ?: number;
+  /** Multijoueur : pas de bonus « ralenti » ni « score x2 ». */
+  multi?: boolean;
+}
 
 export interface DistrictDef {
   halfW: number;
@@ -58,9 +76,15 @@ export type Pattern =
   | 'trains'
   | 'doors'
   | 'containers'
-  | 'drones';
+  | 'drones'
+  | 'slalom'
+  | 'corridor'
+  | 'field'
+  | 'cranes'
+  | 'gantries'
+  | 'crushers';
 
-interface Segment {
+export interface Segment {
   index: number;
   z0: number;
   z1: number;
@@ -93,40 +117,44 @@ export type ObstacleTemplate =
 
 export const DISTRICTS: DistrictDef[] = [
   {
+    // Centre-ville
     halfW: 20,
     yMin: 9,
     yMax: 30,
     maxSlope: 0.36,
-    wallH: [25, 85],
+    wallH: [28, 90],
     density: 1,
     weights: {},
-    patterns: { gates: 3, slots: 2, overunder: 2, rotors: 2, blockwall: 2, columns: 1.5, lasers: 1, drones: 1 },
+    patterns: { gates: 3, slalom: 2.5, slots: 2, overunder: 2, rotors: 2, blockwall: 1.5, columns: 1.5, gantries: 1.5, corridor: 1.5, drones: 1 },
     pitch: 90,
   },
   {
+    // La Fonderie
     halfW: 22,
     yMin: 8,
     yMax: 26,
     maxSlope: 0.36,
-    wallH: [8, 24],
+    wallH: [10, 28],
     density: 1,
     weights: {},
-    patterns: { overunder: 3, columns: 2.5, trains: 2, rotors: 1.5, gates: 1.5, slots: 1.5 },
+    patterns: { overunder: 2.5, cranes: 2.5, gantries: 2.5, columns: 2, trains: 2, crushers: 2, rotors: 1.5, slalom: 1.5, slots: 1 },
     pitch: 120,
   },
   {
-    halfW: 10,
+    // Canyon de verre
+    halfW: 11,
     yMin: 12,
     yMax: 30,
     maxSlope: 0.26,
     wallH: [90, 230],
     density: 0.9,
     weights: {},
-    patterns: { gates: 3, slots: 3, overunder: 2, rotors: 1.5, blockwall: 1.5 },
+    patterns: { gates: 3, slots: 3, overunder: 2, corridor: 2, rotors: 1.5, blockwall: 1.5, field: 1 },
     pitch: 110,
   },
   {
-    halfW: 10,
+    // Tunnel express
+    halfW: 11,
     yMin: 8,
     yMax: 8.6,
     maxSlope: 0.26,
@@ -134,19 +162,44 @@ export const DISTRICTS: DistrictDef[] = [
     ceiling: 17,
     density: 1.05,
     weights: {},
-    patterns: { doors: 3, lasers: 2.5, gates: 2, rotors: 1.5, columns: 1.5 },
+    patterns: { doors: 3, lasers: 2.5, crushers: 2, gates: 2, slalom: 2, rotors: 1.5, columns: 1.5 },
     pitch: 200,
   },
   {
+    // Les Docks
     halfW: 28,
     yMin: 8,
     yMax: 22,
     maxSlope: 0.36,
-    wallH: [3, 9],
+    wallH: [4, 11],
     density: 1,
     weights: {},
-    patterns: { containers: 3, trains: 1.5, gates: 1.5, slots: 1.5, rotors: 1.5, overunder: 1 },
+    patterns: { containers: 3, cranes: 2.5, gantries: 2, trains: 1.5, slalom: 1.5, gates: 1.5, slots: 1.5, rotors: 1.5, overunder: 1 },
     pitch: 100,
+  },
+  {
+    // Nuit électrique
+    halfW: 18,
+    yMin: 9,
+    yMax: 28,
+    maxSlope: 0.34,
+    wallH: [45, 130],
+    density: 1,
+    weights: {},
+    patterns: { lasers: 2.5, drones: 2.5, gates: 2, rotors: 2, slalom: 2, field: 2, corridor: 1.5, crushers: 1.5, slots: 1 },
+    pitch: 95,
+  },
+  {
+    // Canyon rouge
+    halfW: 15,
+    yMin: 9,
+    yMax: 27,
+    maxSlope: 0.32,
+    wallH: [30, 75],
+    density: 1,
+    weights: {},
+    patterns: { columns: 3, overunder: 2.5, slalom: 2.5, field: 2, corridor: 2, gates: 1.5, rotors: 1.5, slots: 1 },
+    pitch: 150,
   },
 ];
 
@@ -204,7 +257,15 @@ export interface Collider {
   rotor?: Rotor;
 }
 
-export type PickupType = 'shield' | 'slowmo' | 'magnet';
+export type PickupType = 'shield' | 'slowmo' | 'magnet' | 'turbo' | 'double';
+export const PICKUP_TYPES: PickupType[] = ['shield', 'slowmo', 'magnet', 'turbo', 'double'];
+export const PICKUP_LABEL: Record<PickupType, string> = {
+  shield: 'Bouclier',
+  slowmo: 'Ralenti',
+  magnet: 'Aimant',
+  turbo: 'Turbo',
+  double: 'Score x2',
+};
 
 export interface Ring {
   id: number;
@@ -220,6 +281,13 @@ export interface Pickup {
   y: number;
   z: number;
 }
+/** Éclat : petit bonus qui balise la trajectoire et sert de monnaie pour le hangar. */
+export interface Gem {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+}
 
 export interface Chunk {
   index: number;
@@ -230,6 +298,7 @@ export interface Chunk {
   decor: Box[]; // bâtiments d'arrière-plan, sans collision
   rings: Ring[];
   pickups: Pickup[];
+  gems: Gem[];
   /** cellules de CELL_LEN mètres -> indices de `colliders` */
   grid: number[][];
 }
@@ -326,6 +395,8 @@ function sweptOf(box: Box, m: Mover): Box {
 }
 
 type AddFn = (k: ObstacleKind, b: Box, m?: Mover, r?: Rotor) => void;
+/** Quartiers tirés au sort par blocs (le centre-ville ouvre toujours la partie). */
+const PERM_LEN = DISTRICT_COUNT - 1;
 
 // ---------------------------------------------------------------------------
 
@@ -338,8 +409,13 @@ export class World {
   private chunks = new Map<number, Chunk>();
   private districtCache = new Map<number, District>();
 
-  constructor(seed: number) {
+  readonly opts: WorldOptions;
+  readonly finishZ: number;
+
+  constructor(seed: number, opts: WorldOptions = {}) {
     this.seed = seed >>> 0;
+    this.opts = opts;
+    this.finishZ = opts.finishZ ?? Infinity;
     this.px.push(0);
     this.py.push(16);
   }
@@ -353,9 +429,9 @@ export class World {
     let d: District;
     if (k === 0) d = District.Downtown;
     else {
-      const block = Math.floor((k - 1) / 4);
+      const block = Math.floor((k - 1) / PERM_LEN);
       const perm = this.districtPerm(block);
-      d = perm[(k - 1) % 4];
+      d = perm[(k - 1) % PERM_LEN];
     }
     this.districtCache.set(k, d);
     return d;
@@ -363,13 +439,13 @@ export class World {
 
   private districtPerm(block: number): District[] {
     const rng = new Rng(hash2(this.seed, 7700 + block));
-    const arr = [District.Industrial, District.Canyon, District.Metro, District.Port];
+    const arr = [District.Industrial, District.Canyon, District.Metro, District.Port, District.Night, District.Desert];
     for (let i = arr.length - 1; i > 0; i--) {
       const j = rng.int(0, i);
       [arr[i], arr[j]] = [arr[j], arr[i]];
     }
     // éviter deux fois le même quartier d'affilée entre deux blocs
-    const prevLast = block === 0 ? District.Downtown : this.districtPerm(block - 1)[3];
+    const prevLast = block === 0 ? District.Downtown : this.districtPerm(block - 1)[PERM_LEN - 1];
     if (arr[0] === prevLast) [arr[0], arr[1]] = [arr[1], arr[0]];
     return arr;
   }
@@ -424,9 +500,12 @@ export class World {
     const maxAmp = ((slope * lambda) / (2 * Math.PI)) * 0.8;
     let axis: Segment['axis'] = 'none';
     let amp = 0;
-    if (pattern === 'gates' || pattern === 'blockwall' || pattern === 'containers') {
+    if (pattern === 'gates' || pattern === 'blockwall' || pattern === 'containers' || pattern === 'slalom') {
       axis = 'x';
       amp = Math.min(maxAmp, r.range(5, 11));
+    } else if (pattern === 'corridor' || pattern === 'gantries' || pattern === 'field') {
+      axis = 'x';
+      amp = Math.min(maxAmp, r.range(1.5, 4.5));
     } else if ((pattern === 'slots' || pattern === 'overunder') && !tunnel) {
       axis = 'y';
       amp = Math.min(maxAmp * 0.7, r.range(4, 7), (def.yMax - def.yMin) / 2);
@@ -550,6 +629,7 @@ export class World {
       decor: [],
       rings: [],
       pickups: [],
+      gems: [],
       grid: Array.from({ length: CELLS_PER_CHUNK }, () => []),
     };
     let nextId = index * 10000;
@@ -566,8 +646,8 @@ export class World {
     };
 
     this.buildWalls(chunk, rng, add);
-    this.buildObstacles(chunk, rng, add, z0 + (index === 0 ? 260 : 0), z1);
-    this.buildRings(chunk, rng, index === 0 ? 120 : 0);
+    this.buildObstacles(chunk, rng, add, z0 + (index === 0 ? 260 : 0), Math.min(z1, this.finishZ - 70));
+    this.buildCollectables(chunk);
 
     // grille spatiale
     chunk.colliders.forEach((c, i) => {
@@ -651,7 +731,7 @@ export class World {
         for (let k = 0; ; k++) {
           const z = seg.first + k * spacing;
           if (z >= seg.z1 - 1) break;
-          if (z < Math.max(chunk.z0, zStart) || z >= zEnd - 10) continue;
+          if (z < Math.max(chunk.z0, zStart) || z >= zEnd - 10 || z >= chunk.z1 - 10) continue;
           const rng = new Rng(hash2(this.seed, seg.index * 131 + k * 7 + 1));
           this.placeElement(seg, k, z, Math.min(zEnd, chunk.z1), rng, add);
         }
@@ -668,9 +748,50 @@ export class World {
     const pr = this.pathRange(z - 3, z + 8);
     const L = pr.minX - halfW - 8;
     const R = pr.maxX + halfW + 8;
-    const top = def.ceiling ?? 78;
+    const top = this.wallTop(z, def);
     const tpl = (t: ObstacleTemplate) => this.placeTemplate(t, z, zMax, def, rng, add);
     switch (seg.pattern) {
+      case 'slalom': {
+        // demi-murs en alternance : le tracé ondule, on passe à droite puis à gauche
+        const d = 3;
+        const safe = this.safeBox(z, z + d);
+        if (k % 2 === 0) add('slit', makeBox(L, 0, z, safe.minX - rng.range(0, 1.5), top, z + d));
+        else add('slit', makeBox(safe.maxX + rng.range(0, 1.5), 0, z, R, top, z + d));
+        break;
+      }
+      case 'corridor': {
+        // tranchée : deux longs blocs qui serrent le tracé (frôlements garantis)
+        const len = Math.min(seg.lambda * 0.3, 36, zMax - z);
+        if (len < 6) break;
+        const safe = this.safeBox(z, z + len);
+        const m = rng.range(0.2, 1.6);
+        const h = Math.min(top, safe.maxY + rng.range(2, 6));
+        add('block', makeBox(L, 0, z, safe.minX - m, h, z + len));
+        add('block', makeBox(safe.maxX + m, 0, z, R, h, z + len));
+        if (safe.minY > 2.5 && rng.chance(0.5)) add('block', makeBox(safe.minX - m, 0, z, safe.maxX + m, safe.minY - rng.range(0.3, 1.2), z + len));
+        break;
+      }
+      case 'field':
+        tpl('cubes');
+        break;
+      case 'cranes':
+        tpl('crane');
+        break;
+      case 'gantries':
+        tpl('gantry');
+        break;
+      case 'crushers': {
+        // presses : une mâchoire monte du sol, l'autre descend, jusqu'au bord du tube libre
+        const d = 3;
+        const safe = this.safeBox(z, z + d);
+        const period = rng.range(2.2, 3.4);
+        const phase = rng.float();
+        const lo = safe.minY;
+        if (lo > 1.2) add('door', makeBox(L, -lo, z, R, 0, z + d), { axis: 'y', amp: lo, period, phase, mode: 'door' });
+        const hi = top - safe.maxY;
+        if (hi > 1) add('door', makeBox(L, top, z, R, top + hi, z + d), { axis: 'y', amp: -hi, period, phase, mode: 'door' });
+        break;
+      }
       case 'gates':
         tpl(k % 2 === 0 ? 'holeSq' : 'holeV');
         break;
@@ -723,7 +844,7 @@ export class World {
         const cell = 4.5;
         const d = 3;
         const safe = this.safeBox(z, z + d);
-        const yTop = Math.min(top, this.ceilingAt(z) + 3);
+        const yTop = top;
         for (let x = L; x < R; x += cell)
           for (let y = 0; y < yTop; y += cell) {
             const b = makeBox(x + 0.25, y + 0.25, z, x + cell - 0.25, Math.min(yTop, y + cell) - 0.25, z + d);
@@ -752,6 +873,13 @@ export class World {
   }
 
   private rotorSide = 0;
+
+  /** Sommet des murs d'obstacles : juste au-dessus du plafond de vol (inutile de boucher tout le ciel). */
+  private wallTop(z: number, def: DistrictDef): number {
+    if (def.ceiling !== undefined) return def.ceiling;
+    const r = this.pathRange(z - 6, z + 12);
+    return Math.min(78, r.maxY + CEIL_ABOVE_PATH + 5);
+  }
 
   /** Pose un gabarit d'obstacle à z. Retourne sa profondeur (m). */
   private placeTemplate(
@@ -829,7 +957,7 @@ export class World {
         const pr = this.pathRange(z - 2, z + d + 2);
         const WL = pr.minX - halfW - 8;
         const WR = pr.maxX + halfW + 8;
-        const top = def.ceiling ?? 78;
+        const top = this.wallTop(z, def);
         let ex0: number, ex1: number, ey0: number, ey1: number;
         if (tpl === 'holeH') {
           ex0 = rng.range(4, 14);
@@ -935,14 +1063,23 @@ export class World {
         return d;
       }
       case 'gantry': {
-        const d = rng.range(3, 5);
-        const legW = 2;
-        const span = rng.range(10, 22);
-        const cx = p.x + rng.range(-6, 6);
-        const h = rng.range(14, 30);
-        put('gantry', makeBox(cx - span / 2 - legW, 0, z, cx - span / 2, h, z + d), 'x');
-        put('gantry', makeBox(cx + span / 2, 0, z, cx + span / 2 + legW, h, z + d), 'x');
-        put('gantry', makeBox(cx - span / 2 - legW - 4, h, z, cx + span / 2 + legW + 4, h + 3, z + d), 'y');
+        // portique : deux jambes, une traverse au ras du tube, parfois un seuil au sol
+        const d = rng.range(3, 4.5);
+        const safe = this.safeBox(z, z + d);
+        const legW = rng.range(2.4, 4);
+        const x0 = safe.minX - rng.range(0.3, 5);
+        const x1 = safe.maxX + rng.range(0.3, 5);
+        const top = this.wallTop(z, def);
+        const beamY = Math.min(top - 1, safe.maxY + rng.range(0.2, 2.5));
+        add('gantry', makeBox(x0 - legW, 0, z, x0, top, z + d));
+        add('gantry', makeBox(x1, 0, z, x1 + legW, top, z + d));
+        if (top - beamY > 1) add('gantry', makeBox(x0, beamY, z, x1, top, z + d));
+        if (safe.minY > 2.2 && rng.chance(0.6)) add('gantry', makeBox(x0, 0, z, x1, safe.minY - rng.range(0.2, 1.2), z + d));
+        // les bas-côtés restent ouverts ou se ferment selon la difficulté
+        if (rng.chance(0.25 + 0.5 * difficulty(z))) {
+          add('slit', makeBox(L, 0, z + 0.4, x0 - legW, top * rng.range(0.35, 0.8), z + d - 0.4));
+          add('slit', makeBox(x1 + legW, 0, z + 0.4, R, top * rng.range(0.35, 0.8), z + d - 0.4));
+        }
         return d;
       }
       case 'drone': {
@@ -1014,22 +1151,29 @@ export class World {
         return d + 2;
       }
       case 'crane': {
+        // grue : tour sur un bas-côté, flèche fixe au ras du tube, charge qui va et vient à côté du tube
         const d = 3;
         const tw = 3;
         const side = rng.chance(0.5) ? -1 : 1;
-        const tx = p.x + side * (halfW + 3);
-        const h = rng.range(26, 45);
-        add('crane', makeBox(tx - tw / 2, 0, z, tx + tw / 2, h + 4, z + d));
-        // flèche qui balaie le couloir au-dessus du tube libre (ou dessous si la place manque)
         const safe = this.safeBox(z - 2, z + d + 2);
-        const jibY = Math.max(h, safe.maxY + 0.3);
-        if (jibY + 2.5 > ceil) return d;
-        const jibLen = halfW * 1.3;
-        const jibMove: Mover = { axis: 'x', amp: halfW * 0.6, period: rng.range(5, 9), phase: rng.float(), mode: 'sine' };
-        if (!putMover('crane', makeBox(p.x - jibLen / 2, jibY, z - 1, p.x + jibLen / 2, jibY + 2.2, z + d + 1), jibMove)) return d;
-        // charge suspendue qui suit la flèche
-        const hookLow = Math.max(safe.maxY + 0.3, jibY - rng.range(6, 14));
-        if (jibY - hookLow > 1.5) putMover('crane', makeBox(p.x - 2, hookLow, z - 1, p.x + 2, jibY, z + d + 1), { ...jibMove });
+        const top = this.wallTop(z, def);
+        const jibY = Math.min(top - 2.4, safe.maxY + rng.range(0.4, 3));
+        if (jibY < safe.maxY + 0.2) return d;
+        const tx = side < 0 ? L + 4 : R - 4;
+        add('crane', makeBox(tx - tw / 2, 0, z, tx + tw / 2, jibY + 7, z + d));
+        add('crane', makeBox(Math.min(tx, side < 0 ? safe.maxX + 6 : safe.minX - 6), jibY, z, Math.max(tx, side < 0 ? safe.maxX + 6 : safe.minX - 6), jibY + 2.2, z + d));
+        // charge suspendue : elle balaie le bas-côté jusqu'au bord du tube libre
+        const w = rng.range(3.5, 5.5);
+        const amp = rng.range(2.5, 6);
+        const cx = side < 0 ? safe.minX - amp - w / 2 - 0.3 : safe.maxX + amp + w / 2 + 0.3;
+        const low = Math.max(0.8, safe.minY - rng.range(1, 6));
+        putMover('crane', makeBox(cx - w / 2, low, z - 0.5, cx + w / 2, jibY, z + d + 0.5), {
+          axis: 'x',
+          amp,
+          period: rng.range(2.6, 4.2),
+          phase: rng.float(),
+          mode: 'sine',
+        });
         return d + 2;
       }
       case 'door': {
@@ -1051,25 +1195,86 @@ export class World {
     }
   }
 
-  private buildRings(chunk: Chunk, rng: Rng, startOffset: number) {
-    let z = chunk.z0 + startOffset + rng.range(20, 60);
-    let id = chunk.index * 1000;
-    while (z < chunk.z1 - 5) {
-      if (rng.chance(0.55)) {
-        // petite rangée d'anneaux qui suit le chemin
-        const n = rng.int(2, 5);
-        for (let i = 0; i < n && z < chunk.z1 - 2; i++) {
-          const p = this.pathAt(z);
-          chunk.rings.push({ id: id++, x: p.x, y: p.y, z, r: 3.2 });
-          z += 14;
-        }
-      } else if (rng.chance(0.12)) {
-        const p = this.pathAt(z);
-        const type = rng.pick<PickupType>(['shield', 'slowmo', 'magnet']);
-        chunk.pickups.push({ id: id++, type, x: p.x, y: p.y, z });
-      }
-      z += rng.range(60, 130);
+  /**
+   * Anneaux, éclats et bonus, posés séquence par séquence (donc identiques quel que soit
+   * le tronçon généré en premier). Les éclats balisent la trajectoire sûre dans les
+   * séquences d'obstacles ; dans les respirations ils dessinent des vagues à suivre.
+   */
+  private buildCollectables(chunk: Chunk) {
+    let seg = this.segmentAt(chunk.z0);
+    while (seg.z0 < chunk.z1) {
+      this.segmentItems(seg, chunk);
+      seg = this.segmentAt(seg.z1 + 0.01);
     }
   }
 
+  private segmentItems(seg: Segment, chunk: Chunk) {
+    const rng = new Rng(hash2(this.seed, 40_000 + seg.index));
+    let n = seg.index * 256;
+    const here = (z: number) => z >= chunk.z0 && z < chunk.z1 && z > 90 && z < this.finishZ - 40;
+    const gem = (x: number, y: number, z: number) => {
+      const id = n++;
+      if (here(z)) chunk.gems.push({ id, x, y, z });
+    };
+    const lateral = (z: number) => Math.max(0, Math.min(this.districtDef(z).halfW, this.districtDef(z + 60).halfW) - 5);
+    const tunnel = (z: number) => this.districtDef(z).ceiling !== undefined || this.districtDef(z + 40).ceiling !== undefined;
+
+    if (seg.pattern !== 'breather') {
+      // fil d'éclats entre les éléments : toujours au début de partie, souvent ensuite
+      if (seg.z0 < 2500 || rng.chance(0.65)) {
+        const spacing = seg.lambda / 2;
+        for (let k = 0; ; k++) {
+          const zc = seg.first + (k + 0.5) * spacing;
+          if (zc >= seg.z1 - spacing * 0.4) break;
+          for (const dz of [-7, 0, 7]) {
+            const p = this.pathAt(zc + dz);
+            gem(p.x, p.y, zc + dz);
+          }
+        }
+      }
+      return;
+    }
+
+    const len = seg.z1 - seg.z0;
+    const zA = seg.z0 + 22;
+    const roll = rng.float();
+    if (roll < 0.42) {
+      // rangée d'anneaux, légèrement en zigzag
+      const count = rng.int(3, 5);
+      const amp = Math.min(lateral(zA), rng.range(0, 6));
+      for (let i = 0; i < count; i++) {
+        const z = zA + i * 17;
+        if (z > seg.z1 - 12) break;
+        const p = this.pathAt(z);
+        const id = n++;
+        if (here(z)) chunk.rings.push({ id, x: p.x + amp * Math.sin(i * 1.7), y: p.y, z, r: 3.2 });
+      }
+    } else if (roll < 0.86) {
+      // vague d'éclats : latérale, verticale, ou plongeon au ras du sol
+      const count = Math.min(14, Math.floor((len - 40) / 8));
+      const kind = tunnel(zA) ? 0 : rng.int(0, 2);
+      const ampX = Math.min(lateral(zA), rng.range(4, 8));
+      const side = rng.chance(0.5) ? 1 : -1;
+      for (let i = 0; i < count; i++) {
+        const z = zA + i * 8;
+        const p = this.pathAt(z);
+        const f = count > 1 ? i / (count - 1) : 0;
+        let x = p.x;
+        let y = p.y;
+        if (kind === 0) x += side * ampX * Math.sin(f * Math.PI * 2);
+        else if (kind === 1) y = clamp(p.y + 5 * Math.sin(f * Math.PI * 2), 2.4, p.y + 8);
+        else y = Math.max(2.3, p.y - (p.y - 2.3) * Math.sin(f * Math.PI));
+        gem(x, y, z);
+      }
+    }
+    // bonus en fin de respiration
+    if (seg.index > 0 && rng.chance(0.38)) {
+      const z = seg.z1 - 14;
+      const p = this.pathAt(z);
+      const pool: PickupType[] = this.opts.multi ? ['shield', 'magnet', 'turbo', 'turbo'] : ['shield', 'slowmo', 'magnet', 'turbo', 'double'];
+      const type = rng.pick(pool);
+      const id = n++;
+      if (here(z)) chunk.pickups.push({ id, type, x: p.x, y: p.y, z });
+    }
+  }
 }

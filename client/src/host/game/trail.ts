@@ -1,6 +1,6 @@
-import { NormalBlending, BufferAttribute, BufferGeometry, Camera, Color, Mesh, ShaderMaterial, Vector3 } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Camera, Color, Mesh, ShaderMaterial, Vector3 } from 'three';
 
-const N = 48; // points du ruban
+const N = 56; // points du ruban
 const STEP = 0.8; // distance min entre deux points (m)
 
 /** Ruban de traînée continu, toujours face à la caméra (calculé pour chaque vue). */
@@ -26,7 +26,8 @@ export class Trail {
       new ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        blending: NormalBlending,
+        blending: AdditiveBlending,
+        fog: false,
         uniforms: { uColor: { value: color } },
         vertexShader: /* glsl */ `
           attribute float aAlpha;
@@ -36,7 +37,7 @@ export class Trail {
         fragmentShader: /* glsl */ `
           uniform vec3 uColor;
           varying float vA;
-          void main() { gl_FragColor = vec4(uColor, vA * 0.8); }
+          void main() { gl_FragColor = vec4(uColor * vA, 1.0); }
         `,
       }),
     );
