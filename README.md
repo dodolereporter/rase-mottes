@@ -69,7 +69,7 @@ Vitest : protocole, PRNG, équité de la ville sur 1000 graines, collisions, rè
 npm run build && npm run e2e
 ```
 
-Playwright : solo piloté au téléphone, écran partagé à deux claviers, partie en ligne à deux écrans.
+Playwright : solo piloté au téléphone, écran partagé à deux claviers (course et survie), partie en ligne à deux écrans.
 
 ## Déployer (Dokploy)
 

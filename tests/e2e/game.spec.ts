@@ -97,6 +97,43 @@ test('écran partagé : deux claviers, une manche de survie, puis les résultats
   expect(errors).toEqual([]);
 });
 
+test('écran partagé : course, ligne d’arrivée, points et manche suivante', async ({ browser }) => {
+  const errors: string[] = [];
+  const host = await openHost(browser, errors);
+  await host.click('[data-act="local"]');
+  await host.click('[data-act="kb"][data-arg="0"]');
+  await host.click('[data-act="kb"][data-arg="1"]');
+  await host.click('[data-act="start"]');
+  await expect.poll(() => phase(host), { timeout: 150_000 }).toBe('game/playing');
+  expect(await host.evaluate(() => window.__game.world.finishZ)).toBe(3000);
+  // on place un pilote près de la ligne ; le pilote automatique la lui fait franchir
+  const nearFinish = (i: number) =>
+    host.evaluate((i) => {
+      const g = window.__game;
+      g.debugAuto = true;
+      const p = g.pilots[i];
+      const at = g.world.pathAt(2850);
+      p.z = 2850;
+      p.x = at.x;
+      p.y = at.y;
+      p.invulnT = 3;
+    }, i);
+  await nearFinish(0);
+  await expect.poll(() => host.evaluate(() => window.__game.pilots[0].finished), { timeout: 60_000 }).toBe(true);
+  // le premier arrivé déclenche le délai de fin de manche
+  expect(await host.evaluate(() => window.__game.deadline)).toBeGreaterThan(0);
+  expect(await host.evaluate(() => window.__game.screen)).toBe('game');
+  await nearFinish(1);
+  await expect.poll(() => host.evaluate(() => window.__game.screen), { timeout: 60_000 }).toBe('results');
+  await expect(host.locator('.card h2')).toContainText('Manche 1 / 3');
+  await expect(host.locator('.standings .row').first()).toContainText('+10');
+  // « Manche suivante » a le focus : Entrée relance, les points sont conservés
+  await host.keyboard.press('Enter');
+  await expect.poll(() => host.evaluate(() => window.__game.session.round), { timeout: 30_000 }).toBe(2);
+  expect(await host.evaluate(() => window.__game.seats.map((s: any) => s.points))).toEqual([10, 7]);
+  expect(errors).toEqual([]);
+});
+
 test('en ligne : deux écrans distincts, un salon, une course synchronisée et un classement', async ({ browser }) => {
   const errors: string[] = [];
   const a = await openHost(browser, errors);

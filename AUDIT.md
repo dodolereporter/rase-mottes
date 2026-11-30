@@ -50,7 +50,7 @@ Audit complet du jeu (code, rendu, gameplay, réseau), puis refonte. Chaque cons
 | `main.ts` : 900 lignes mêlant états, réseau, HUD et HTML. | Découpage : `app.ts` (états et boucle), `screens.ts` (écrans), `online.ts`, `profile.ts`, `localInput.ts`. |
 | Le serveur stockait un champ `hello` jamais lu. | Supprimé. |
 | Une capture d'écran obsolète de 640 Ko traînait à la racine. | Supprimée. |
-| Tests : 26 unitaires, 2 de bout en bout. | 41 unitaires (règles de manche, bonus, salons en ligne, protocole), 5 de bout en bout (solo au téléphone, écran partagé, partie en ligne à deux écrans). |
+| Tests : 26 unitaires, 2 de bout en bout. | 41 unitaires (règles de manche, bonus, salons en ligne, protocole), 6 de bout en bout (solo au téléphone, écran partagé en course et en survie, partie en ligne à deux écrans). |
 
 ## 5. Ce qui n'a pas pu être vérifié ici
 

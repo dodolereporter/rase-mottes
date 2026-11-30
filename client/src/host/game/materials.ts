@@ -443,6 +443,8 @@ export function createGroundMaterial(): MeshStandardMaterial {
             float ruts = (1.0 - smoothstep(0.25, 0.4, abs(abs(lx) - 1.6))) * lineFade;
             alb *= 1.0 - ruts * 0.14;
             gRough = 1.0;
+            // lumière renvoyée par les parois rouges : le sable reste chaud même à l'ombre
+            gEmis += alb * vec3(0.3, 0.2, 0.13);
           } else {
             // --- dalle du tunnel : sombre, guidage lumineux ---
             vec2 tg = abs(fract(wp / 3.0) - 0.5);

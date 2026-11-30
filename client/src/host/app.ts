@@ -1580,7 +1580,8 @@ export class Game {
         if (p.brakeCd > 0) pu.push(`<span class="dim">Frein ${p.brakeCd.toFixed(0)} s</span>`);
         if (!p.alive && !p.out && this.play === 'playing') pu.push(`<span style="--c:#ffb347">Retour en piste…</span>`);
         h.pu.innerHTML = pu.join('');
-        h.lives.textContent = hearts(p.lives);
+        // les cœurs n'ont de sens qu'en survie (une seule vie en solo, illimitées en course)
+        h.lives.textContent = sess.kind === 'solo' ? '' : hearts(p.lives);
         const pad = this.net.pads.find((x) => x.connected);
         const lag = sess.kind === 'online' ? this.online.rtt : pad ? pad.rtt : 0;
         h.ping.textContent = this.linkDown ? 'reconnexion…' : sess.kind === 'online' ? `${Math.round(lag)} ms` : pad ? `téléphone ${Math.round(lag)} ms` : '';
