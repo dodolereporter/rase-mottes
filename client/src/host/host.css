@@ -1517,6 +1517,56 @@ input::placeholder {
   color: #0b0d14;
 }
 
+/* ---------- fenêtres peu hautes (portables) : le menu entier doit tenir sans défiler ---------- */
+@media (max-height: 740px) and (min-width: 901px) {
+  .screen.menu,
+  .screen.lobby {
+    padding: 3vh 4vw;
+  }
+  .col {
+    gap: 14px;
+  }
+  .title {
+    font-size: clamp(44px, 12.5vh, 92px);
+  }
+  .tagline {
+    font-size: 15.5px;
+    margin-top: 8px;
+  }
+  .menu-list {
+    gap: 6px;
+  }
+  .item {
+    padding: 10px 16px 10px 14px;
+  }
+  .item b {
+    font-size: 18px;
+  }
+  .head h2 {
+    font-size: clamp(28px, 6vh, 44px);
+  }
+  .config {
+    padding: 12px 14px;
+    gap: 7px;
+  }
+}
+@media (max-height: 600px) and (min-width: 901px) {
+  .tagline,
+  .rules {
+    display: none;
+  }
+  .item small {
+    font-size: 12.5px;
+  }
+  .phone .qr {
+    width: 104px;
+  }
+  .seat {
+    min-height: 0;
+    padding: 9px 12px;
+  }
+}
+
 /* ---------- petits écrans ---------- */
 @media (max-width: 900px) {
   .screen.menu,
